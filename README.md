@@ -8,8 +8,9 @@ reached, the mode ends and the Mac sleeps the way it normally does when the lid
 closes. A persistent menu-bar icon and start/stop notifications show at a glance
 whether a session is on.
 
-> Under construction: the scaffold (package graph, gate, CI, docs) just landed.
-> The engine, CLI, daemon, app, and polish phases build on it.
+> Under construction: the portable session engine, v1 socket protocol, and scripted
+> fake daemon are in place. The CLI, macOS daemon, menu-bar app, and product polish
+> phases are still in progress.
 
 ## Safety rules
 
