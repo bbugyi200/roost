@@ -18,8 +18,14 @@ flags. `swift format` ships with the toolchain; no separate install is needed.
 ```sh
 just check    # fmt + build + test
 just run -- status
-just demo ... # from the cli phase on: FakeDaemon scenarios
+just demo on
+just demo ending-soon
+ROOST_UPDATE_GOLDENS=1 just test   # refresh CLI snapshot goldens
 ```
+
+`just demo <scenario>` starts `roost-fakedaemon` on a temporary socket and runs
+the CLI against it through `ROOST_SOCKET`. Extra arguments after the scenario
+are forwarded to `roost` (default `status`).
 
 ## macOS
 

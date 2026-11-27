@@ -34,17 +34,20 @@ public final class FakeDaemon: @unchecked Sendable {
     private var eventScript: [Event]
     private var logEntries: [SessionLogEntry]
     private var server: UnixSocketServer?
+    public var now: Date
 
     public init(
         scenario: FakeDaemonScenario = .off,
         events: [Event] = [],
         log: [SessionLogEntry] = [],
-        snapshot: StateSnapshot? = nil
+        snapshot: StateSnapshot? = nil,
+        now: Date = Date()
     ) {
         self.scenario = scenario
         eventScript = events.isEmpty ? Self.defaultEvents(for: scenario) : events
-        logEntries = log
+        logEntries = log.isEmpty ? Self.defaultLog(for: scenario) : log
         self.snapshot = snapshot ?? Self.snapshot(for: scenario)
+        self.now = now
     }
 
     public func setScenario(_ newScenario: FakeDaemonScenario) {
@@ -108,18 +111,17 @@ public final class FakeDaemon: @unchecked Sendable {
         case .on:
             snapshot.active = true
             snapshot.daemon.reachable = true
-            if let seconds = request.durationSeconds {
-                let end = Date().addingTimeInterval(TimeInterval(seconds))
-                snapshot.session = SessionSnapshot(
-                    id: "fake-session",
-                    startedAt: ISO8601DateFormatter().string(from: Date()),
-                    endsAt: ISO8601DateFormatter().string(from: end),
-                    remainingSeconds: Double(seconds),
-                    floorPercent: request.floorPercent ?? 20,
-                    origin: request.origin ?? "cli",
-                    maxEndsAt: ISO8601DateFormatter().string(from: end)
-                )
-            }
+            let seconds = request.durationSeconds ?? 7200
+            let end = now.addingTimeInterval(TimeInterval(seconds))
+            snapshot.session = SessionSnapshot(
+                id: "fake-session",
+                startedAt: Self.isoString(now),
+                endsAt: Self.isoString(end),
+                remainingSeconds: Double(seconds),
+                floorPercent: request.floorPercent ?? 20,
+                origin: request.origin ?? "cli",
+                maxEndsAt: Self.isoString(now.addingTimeInterval(8 * 3600))
+            )
             return [response(request)]
         case .extend:
             if var session = snapshot.session, let amount = request.extensionSeconds {
@@ -166,14 +168,46 @@ public final class FakeDaemon: @unchecked Sendable {
         Response(id: request.id, state: snapshot, error: error, event: event, log: log)
     }
 
+    private static func isoString(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
+    }
+
+    private static func defaultLog(for scenario: FakeDaemonScenario) -> [SessionLogEntry] {
+        switch scenario {
+        case .off, .on, .endingSoon:
+            [
+                SessionLogEntry(
+                    startedAt: "2026-11-24T19:00:00Z",
+                    endedAt: "2026-11-24T20:47:00Z",
+                    reason: "battery reached 20%",
+                    slept: true
+                )
+            ]
+        default:
+            []
+        }
+    }
+
     private static func snapshot(for scenario: FakeDaemonScenario) -> StateSnapshot {
         switch scenario {
         case .off:
             StateSnapshot(
-                active: false, battery: BatterySnapshot(percent: 82), lid: "open",
-                thermal: "nominal")
+                active: false,
+                battery: BatterySnapshot(percent: 82, onAC: false, charging: false),
+                lid: "open",
+                thermal: "nominal",
+                last: LastSessionSnapshot(
+                    startedAt: "2026-11-24T19:00:00Z",
+                    endedAt: "2026-11-24T20:47:00Z",
+                    reason: "battery reached 20%",
+                    slept: true
+                )
+            )
         case .on:
-            activeSnapshot(remaining: 3600)
+            activeSnapshot(remaining: 6120)
         case .endingSoon:
             activeSnapshot(remaining: 300)
         case .problem:
@@ -203,23 +237,32 @@ public final class FakeDaemon: @unchecked Sendable {
     }
 
     private static func activeSnapshot(remaining: Double) -> StateSnapshot {
-        let end = Date().addingTimeInterval(remaining)
-        let iso = ISO8601DateFormatter()
-        return StateSnapshot(
+        StateSnapshot(
             active: true,
             session: SessionSnapshot(
                 id: "fake-session",
-                startedAt: iso.string(from: Date().addingTimeInterval(-600)),
-                endsAt: iso.string(from: end),
+                startedAt: "2026-11-27T19:50:00Z",
+                endsAt: "2026-11-27T21:32:00Z",
                 remainingSeconds: remaining,
                 floorPercent: 20,
                 origin: "ssh{athena}",
-                maxEndsAt: iso.string(from: end.addingTimeInterval(7 * 3600))
+                maxEndsAt: "2026-11-28T02:50:00Z"
             ),
             battery: BatterySnapshot(percent: 61, onAC: false, charging: false, temperatureC: 31.5),
             lid: "closed",
             thermal: "nominal",
-            sshSessions: [SSHSessionSnapshot(host: "athena", count: 2)]
+            projectedEnd: ProjectionSnapshot(
+                reason: "battery_floor", at: "2026-11-27T21:10:00Z"),
+            sshSessions: [
+                SSHSessionSnapshot(host: "athena", count: 2),
+                SSHSessionSnapshot(host: "apollo", count: 1),
+            ],
+            last: LastSessionSnapshot(
+                startedAt: "2026-11-24T19:00:00Z",
+                endedAt: "2026-11-24T20:47:00Z",
+                reason: "battery reached 20%",
+                slept: true
+            )
         )
     }
 

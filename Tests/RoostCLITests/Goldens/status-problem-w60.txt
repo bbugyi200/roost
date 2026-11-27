@@ -1,0 +1,2 @@
+ [31m✗[0m the daemon is unavailable.
+   → run `roost doctor`.

@@ -1,0 +1,13 @@
+   /tmp/roost-test.toml  (missing; built-in defaults)
+   default_duration      2h        built-in
+   default_floor         20        built-in
+   max_duration          8h        built-in
+   min_floor             10        built-in
+   warn_before           10m       built-in
+   warn_floor_gap        5         built-in
+   thermal_stop          serious   built-in
+   max_battery_temp_c    42.0      built-in
+   lid_close_sound       true      built-in
+   hooks.on_start                  built-in
+   hooks.on_warn                   built-in
+   hooks.on_stop                   built-in

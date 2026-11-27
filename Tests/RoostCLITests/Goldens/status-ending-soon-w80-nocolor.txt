@@ -1,0 +1,5 @@
+ ● roost is on · 5m left · until 4:32 PM
+   ▉░░░░░░░░░░░░░░░░░░░  started 2:50 PM from athena
+   battery  61% · stops at 20% · ≈ 4:10 PM at this rate
+   power    on battery · lid closed · thermal nominal
+   ssh      athena (2), apollo

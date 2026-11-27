@@ -1,0 +1,2 @@
+ ✗ roost isn't running on this Mac
+   → sudo roost install

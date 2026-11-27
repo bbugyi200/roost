@@ -1,0 +1,60 @@
+# roost for agents
+
+Remote agents on athena or apollo arm bounded closed-lid sessions on the Mac
+over SSH. The CLI is the contract. Never write `SleepDisabled` yourself.
+
+## Check the window
+
+```sh
+ssh mac zsh -lc 'roost status --json'
+```
+
+Read `active` and `session.remaining_seconds`. If `daemon.reachable` is
+`false`, roost is not installed or `roostd` is down; do not arm. Treat SSH
+itself as best-effort: an "on" snapshot does not guarantee the next
+connection will succeed.
+
+Non-login SSH on the Mac may omit `/usr/local/bin`. Prefer `zsh -lc` so the
+login PATH is used.
+
+## Arm
+
+Arm only with the lid open, or over an already-live SSH session. Closing the
+lid on a running session is the point of the product; starting a session
+while the lid is already closed from a host that is not already connected
+leaves you no way in if something fails.
+
+```sh
+ssh mac zsh -lc 'roost on 2h --floor 20'
+```
+
+Defaults come from `~/.config/roost/config.toml` (`2h`, stop at `20%`). Flags
+override the file. A start at or below the floor on battery is refused with
+exit `1` and a `→` hint.
+
+`SSH_CONNECTION` makes the origin `ssh{ip}` so the Mac can show "Started from
+athena".
+
+## Extend and stop
+
+```sh
+ssh mac zsh -lc 'roost extend 30m'
+ssh mac zsh -lc 'roost off'
+```
+
+`extend` will not pass `started_at + max_duration`. `off` returns as soon as
+the daemon accepts. If the lid is closed, the CLI warns that this SSH
+connection will drop, and the Mac then sleeps.
+
+Stop when the work is done so the Mac sleeps early instead of waiting out the
+lease.
+
+## Never
+
+- Never run `roost drill`. It needs a TTY and a typed confirmation.
+- Never run `sudo`. Install and other root steps go through a `/sase_sudo`
+  gate with `--expect-plan`.
+- Never arm an indefinite session. There is no such mode.
+
+`roost log --json` and `roost config show` are safe. `doctor` arrives in a
+later phase.

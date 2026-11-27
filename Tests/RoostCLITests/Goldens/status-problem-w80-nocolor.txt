@@ -1,0 +1,2 @@
+ ✗ the daemon is unavailable.
+   → run `roost doctor`.

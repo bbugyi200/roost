@@ -1,9 +1,268 @@
+import Foundation
+import RoostCore
+import RoostIPC
+import RoostTestSupport
 import Testing
 
 @testable import RoostCLI
 
 struct RoostCLITests {
-    @Test func cliRuns() {
-        RoostCLI.run()
+    private let locale = Locale(identifier: "en_US")
+    private let timeZone = TimeZone(identifier: "America/New_York")!
+    private let now = ISO8601DateFormatter().date(from: "2026-11-27T20:02:00Z")!
+
+    @Test func defaultCommandIsStatus() {
+        let daemon = FakeDaemon(scenario: .off)
+        let implicit = run(["--color", "never"], daemon: daemon)
+        let explicit = run(["status", "--color", "never"], daemon: daemon)
+        #expect(implicit.exitCode == 0)
+        #expect(implicit.stdout == explicit.stdout)
+        #expect(implicit.stdout.contains("roost is off"))
     }
+
+    @Test func statusGoldensMatchFakeDaemonScenarios() throws {
+        let scenarios: [(String, FakeDaemonScenario)] = [
+            ("off", .off),
+            ("on", .on),
+            ("ending-soon", .endingSoon),
+            ("problem", .problem),
+            ("not-installed", .notInstalled),
+            ("below-floor", .refusal(.belowFloor)),
+        ]
+        for (name, scenario) in scenarios {
+            let daemon = FakeDaemon(scenario: scenario)
+            for width in [60, 80, 120] {
+                let result = run(
+                    ["status", "--color", "always"], daemon: daemon, width: width, tty: true)
+                try assertGolden("status-\(name)-w\(width)", result.stdout)
+            }
+            try assertGolden(
+                "status-\(name)-w80-nocolor",
+                run(["status", "--color", "never"], daemon: daemon).stdout)
+            try assertGolden(
+                "status-\(name)-w80-ascii",
+                run(["status", "--ascii", "--color", "never"], daemon: daemon).stdout)
+        }
+    }
+
+    @Test func commandScreensMatchMockups() throws {
+        try assertGolden(
+            "on-success-w80",
+            run(
+                ["on", "90m", "--floor", "30", "--color", "never"],
+                daemon: FakeDaemon(scenario: .off, now: now)
+            )
+            .stdout)
+        try assertGolden(
+            "on-refusal-w80",
+            run(
+                ["on", "--color", "never"],
+                daemon: FakeDaemon(scenario: .refusal(.belowFloor))
+            ).stdout)
+        try assertGolden(
+            "off-closed-w80",
+            run(["off", "--color", "never"], daemon: FakeDaemon(scenario: .on)).stdout)
+        try assertGolden(
+            "log-w80",
+            run(["log", "--color", "never"], daemon: FakeDaemon(scenario: .off)).stdout)
+        try assertGolden(
+            "config-show",
+            run(["config", "show", "--color", "never"]).stdout)
+        try assertGolden(
+            "not-running",
+            run(["status", "--color", "never"], missing: true).stdout)
+    }
+
+    @Test func jsonContractIncludesSchemaAndReachability() throws {
+        let on = run(["status", "-j"], daemon: FakeDaemon(scenario: .on))
+        #expect(on.exitCode == 0)
+        let object = try json(on.stdout)
+        #expect(object["schema_version"] as? Int == 1)
+        #expect(object["active"] as? Bool == true)
+        #expect((object["daemon"] as? [String: Any])?["reachable"] as? Bool == true)
+        #expect((object["session"] as? [String: Any])?["remaining_seconds"] as? Double == 6120)
+
+        let missing = run(["status", "-j"], missing: true)
+        #expect(missing.exitCode == 1)
+        let unreachable = try json(missing.stdout)
+        #expect(unreachable["schema_version"] as? Int == 1)
+        #expect((unreachable["daemon"] as? [String: Any])?["reachable"] as? Bool == false)
+
+        let refusal = run(["on", "-j"], daemon: FakeDaemon(scenario: .refusal(.belowFloor)))
+        #expect(refusal.exitCode == 1)
+        let refused = try json(refusal.stdout)
+        #expect((refused["battery"] as? [String: Any])?["pct"] as? Int == 18)
+    }
+
+    @Test func exitCodesCoverSuccessRefusalUsageAndMissingDaemon() {
+        #expect(run(["status"], daemon: FakeDaemon(scenario: .on)).exitCode == 0)
+        #expect(run(["on"], daemon: FakeDaemon(scenario: .refusal(.belowFloor))).exitCode == 1)
+        #expect(run(["status"], missing: true).exitCode == 1)
+        #expect(run(["on", "nope"]).exitCode == 2)
+        #expect(run(["not-a-command"]).exitCode == 2)
+        #expect(run(["version"]).exitCode == 0)
+        #expect(run(["install"]).exitCode == 2)
+    }
+
+    @Test func originUsesSSHConnection() {
+        let daemon = FakeDaemon(scenario: .off, now: now)
+        let result = run(
+            ["on", "90m", "--color", "never"],
+            daemon: daemon,
+            environment: ["SSH_CONNECTION": "10.8.0.2 43210 10.8.0.1 22"]
+        )
+        #expect(result.exitCode == 0)
+        let status = daemon.handle(Request(operation: .status))[0]
+        #expect(status.state.session?.origin == "ssh{10.8.0.2}")
+    }
+
+    @Test func watchPipedPrintsCompactLines() {
+        let result = run(
+            ["status", "--watch", "--color", "never"],
+            daemon: FakeDaemon(scenario: .on),
+            tty: false
+        )
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.contains("on "))
+        #expect(result.stdout.contains("lid closed"))
+        #expect(!result.stdout.contains("████"))
+    }
+
+    @Test func versionAndCompletionAndConfigPath() {
+        #expect(run(["version"]).stdout == "roost 0.1.0\n")
+        let completion = run(["completion", "zsh"])
+        #expect(completion.exitCode == 0)
+        #expect(completion.stdout.contains("roost"))
+        let path = run(["config", "path"])
+        #expect(path.exitCode == 0)
+        #expect(path.stdout.contains("roost-test.toml"))
+    }
+
+    @Test func talksToFakeDaemonOverUnixSocket() throws {
+        let path = "/tmp/roost-cli-\(UUID().uuidString).sock"
+        let daemon = FakeDaemon(scenario: .on)
+        try daemon.startSocket(at: path)
+        defer { daemon.stopSocket() }
+        let result = RoostCLI.execute(
+            CLIInvocation(
+                arguments: ["status", "--color", "never"],
+                environment: ["ROOST_SOCKET": path],
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: false,
+                terminalWidth: 80,
+                client: nil,
+                config: Config(),
+                configPath: "/tmp/roost-test.toml",
+                configExists: false
+            ))
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.contains("roost is on"))
+        #expect(result.stdout.contains("athena (2), apollo"))
+    }
+
+    @Test func missingSocketIsInstallHint() throws {
+        let path = "/tmp/roost-missing-\(UUID().uuidString).sock"
+        let result = RoostCLI.execute(
+            CLIInvocation(
+                arguments: ["status", "--color", "never"],
+                environment: ["ROOST_SOCKET": path],
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: false,
+                terminalWidth: 80,
+                client: nil,
+                config: Config(),
+                configPath: "/tmp/roost-test.toml",
+                configExists: false
+            ))
+        #expect(result.exitCode == 1)
+        #expect(result.stdout.contains("roost isn't running on this Mac"))
+        #expect(result.stdout.contains("sudo roost install"))
+    }
+
+    private func run(
+        _ arguments: [String],
+        daemon: FakeDaemon? = nil,
+        missing: Bool = false,
+        environment: [String: String] = [:],
+        width: Int = 80,
+        tty: Bool = false,
+        config: Config = Config()
+    ) -> CLIResult {
+        let client: (any DaemonClient)?
+        if missing {
+            client = MissingDaemon()
+        } else if let daemon {
+            client = TestClient(daemon: daemon)
+        } else {
+            client = TestClient(daemon: FakeDaemon(scenario: .off))
+        }
+        return RoostCLI.execute(
+            CLIInvocation(
+                arguments: arguments,
+                environment: environment,
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: tty,
+                terminalWidth: width,
+                client: client,
+                config: config,
+                configPath: "/tmp/roost-test.toml",
+                configExists: false
+            ))
+    }
+
+    private func json(_ text: String) throws -> [String: Any] {
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        guard let dictionary = object as? [String: Any] else {
+            throw CLIClientError.transport("expected a JSON object")
+        }
+        return dictionary
+    }
+
+    private func assertGolden(
+        _ name: String, _ actual: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let directory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Goldens")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("\(name).txt")
+        if ProcessInfo.processInfo.environment["ROOST_UPDATE_GOLDENS"] == "1" {
+            try actual.write(to: url, atomically: true, encoding: .utf8)
+            return
+        }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            Issue.record(
+                "missing golden \(name); rerun with ROOST_UPDATE_GOLDENS=1",
+                sourceLocation: sourceLocation)
+            return
+        }
+        let expected = try String(contentsOf: url, encoding: .utf8)
+        #expect(actual == expected, "golden \(name)", sourceLocation: sourceLocation)
+    }
+}
+
+private struct TestClient: DaemonClient {
+    let daemon: FakeDaemon
+
+    func send(_ request: Request) throws -> Response {
+        guard let response = daemon.handle(request).first else {
+            throw CLIClientError.emptyResponse
+        }
+        return response
+    }
+
+    func subscribe(_ request: Request) throws -> [Response] {
+        daemon.handle(request)
+    }
+}
+
+private struct MissingDaemon: DaemonClient {
+    func send(_ request: Request) throws -> Response { throw CLIClientError.notRunning }
+    func subscribe(_ request: Request) throws -> [Response] { throw CLIClientError.notRunning }
 }

@@ -1,0 +1,477 @@
+import ArgumentParser
+import Foundation
+import RoostCore
+import RoostIPC
+
+extension ColorWhen: ExpressibleByArgument {}
+
+protocol RoostAction {
+    func perform(_ context: CLIContext) -> CLIResult
+}
+
+struct GlobalOptions: ParsableArguments {
+    @Flag(name: .customLong("ascii"), help: "Use ASCII glyphs instead of Unicode.")
+    var ascii = false
+
+    @Option(
+        name: .customLong("color"),
+        help: ArgumentHelp("When to color output.", valueName: "when"))
+    var color: ColorWhen = .auto
+
+    @Flag(name: [.customShort("v"), .long], help: "Print request diagnostics to stderr.")
+    var verbose = false
+}
+
+struct JSONOptions: ParsableArguments {
+    @Flag(name: [.customShort("j"), .customLong("json")], help: "Emit JSON.")
+    var json = false
+}
+
+struct Root: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "roost",
+        abstract: "Keep a MacBook awake with its lid closed — on demand, bounded, and safe.",
+        discussion: """
+            A session, never a switch. Every session has a duration, a battery floor, \
+            and a hard cap. This CLI is a stateless client of roostd.
+            """,
+        version: RoostCLI.version,
+        subcommands: [
+            CompletionCommand.self, ConfigCommand.self, Extend.self, LogCommand.self, Off.self,
+            On.self, Status.self, Version.self,
+        ],
+        defaultSubcommand: Status.self
+    )
+}
+
+struct Status: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "status",
+        abstract: "Show whether a session is running. This is the default command."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    @Flag(name: [.customShort("w"), .long], help: "Redraw as the session changes.")
+    var watch = false
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        if watch {
+            return watchStatus(context)
+        }
+        return presentDaemon(
+            sending: { try context.client.send(Request(operation: .status)) },
+            operation: "status",
+            globals: globals,
+            json: jsonOptions.json,
+            context: context,
+            screen: Renderer.status
+        )
+    }
+
+    private func watchStatus(_ context: CLIContext) -> CLIResult {
+        let theme = makeTheme(globals, context)
+        let render = makeRender(theme, context)
+        let stderr = verboseLog(globals, context, operation: "subscribe")
+        let responses: [Response]
+        do {
+            responses = try context.client.subscribe(Request(operation: .subscribe))
+        } catch CLIClientError.notRunning {
+            return notRunningResult(json: jsonOptions.json, render: render, stderr: stderr)
+        } catch {
+            return transportResult(error, render: render, stderr: stderr)
+        }
+        if responses.isEmpty {
+            return perform(
+                replacingWatch: context)
+        }
+        var stdout = ""
+        var code: Int32 = 0
+        for (index, response) in responses.enumerated() {
+            if !response.state.daemon.reachable || response.error != nil { code = 1 }
+            if jsonOptions.json {
+                do {
+                    stdout += try JSONOutput.encode(response.state)
+                } catch {
+                    return CLIResult(
+                        exitCode: 1, stdout: stdout,
+                        stderr: stderr + "roost: \(error)\n")
+                }
+                continue
+            }
+            if context.stdoutIsTTY {
+                if index > 0 { stdout += "\u{001B}[H\u{001B}[J" }
+                stdout += Renderer.status(response.state, context: render)
+            } else {
+                stdout += Renderer.compact(response.state, context: render)
+                if !stdout.hasSuffix("\n") { stdout += "\n" }
+            }
+        }
+        return CLIResult(exitCode: code, stdout: stdout, stderr: stderr)
+    }
+
+    private func perform(replacingWatch context: CLIContext) -> CLIResult {
+        var copy = self
+        copy.watch = false
+        return copy.perform(context)
+    }
+}
+
+struct On: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "on",
+        abstract: "Start a closed-lid awake session."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    @Argument(help: "How long to stay awake (90m, 2h, until 17:30). Defaults from config.")
+    var when: String?
+
+    @Option(name: [.customShort("f"), .long], help: "Battery floor percent.")
+    var floor: String?
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let theme = makeTheme(globals, context)
+        let render = makeRender(theme, context)
+        let durationText = when ?? context.config.defaultDuration
+        let duration: TimeInterval
+        do {
+            duration = try DurationParser.parse(
+                durationText, now: context.now, calendar: render.calendar)
+        } catch {
+            return CLIResult(
+                exitCode: 2, stdout: "",
+                stderr: Renderer.usage(
+                    describe(error), hint: "roost on 90m", context: render))
+        }
+        let floorPercent: Int
+        if let floor {
+            do {
+                floorPercent = try FloorParser.parse(floor)
+            } catch {
+                return CLIResult(
+                    exitCode: 2, stdout: "",
+                    stderr: Renderer.usage(
+                        describe(error), hint: "roost on --floor 20", context: render))
+            }
+        } else {
+            floorPercent = context.config.defaultFloor
+        }
+        let request = Request(
+            operation: .on,
+            durationSeconds: Int(duration.rounded()),
+            floorPercent: floorPercent,
+            origin: Origin.wireValue(environment: context.environment)
+        )
+        return presentDaemon(
+            sending: { try context.client.send(request) },
+            operation: "on",
+            globals: globals,
+            json: jsonOptions.json,
+            context: context,
+            screen: Renderer.onStarted
+        )
+    }
+}
+
+struct Extend: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "extend",
+        abstract: "Add time to the active session, up to the cap."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    @Argument(help: "Extra time to add. Defaults to 30m.")
+    var duration: String = "30m"
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let theme = makeTheme(globals, context)
+        let render = makeRender(theme, context)
+        let amount: TimeInterval
+        do {
+            amount = try DurationParser.parse(
+                duration, now: context.now, calendar: render.calendar)
+        } catch {
+            return CLIResult(
+                exitCode: 2, stdout: "",
+                stderr: Renderer.usage(
+                    describe(error), hint: "roost extend 30m", context: render))
+        }
+        let request = Request(operation: .extend, extensionSeconds: Int(amount.rounded()))
+        return presentDaemon(
+            sending: { try context.client.send(request) },
+            operation: "extend",
+            globals: globals,
+            json: jsonOptions.json,
+            context: context,
+            screen: Renderer.status
+        )
+    }
+}
+
+struct Off: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "off",
+        abstract: "End the session and restore normal sleep."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    @Flag(name: .customLong("sleep"), help: "Sleep now, even if the lid is open.")
+    var sleep = false
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let request = Request(operation: .off, sleep: sleep ? .now : .auto)
+        return presentDaemon(
+            sending: { try context.client.send(request) },
+            operation: "off",
+            globals: globals,
+            json: jsonOptions.json,
+            context: context,
+            screen: Renderer.offAccepted
+        )
+    }
+}
+
+struct LogCommand: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "log",
+        abstract: "List recent sessions, newest first."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    @Option(name: .shortAndLong, help: "Maximum rows to print.")
+    var n: Int?
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let theme = makeTheme(globals, context)
+        let render = makeRender(theme, context)
+        let stderr = verboseLog(globals, context, operation: "log")
+        let response: Response
+        do {
+            response = try context.client.send(Request(operation: .log, limit: n))
+        } catch CLIClientError.notRunning {
+            return notRunningResult(json: jsonOptions.json, render: render, stderr: stderr)
+        } catch {
+            return transportResult(error, render: render, stderr: stderr)
+        }
+        if jsonOptions.json {
+            do {
+                return CLIResult(
+                    exitCode: response.state.daemon.reachable ? 0 : 1,
+                    stdout: try JSONOutput.encode(LogJSON(sessions: response.log ?? [])),
+                    stderr: stderr)
+            } catch {
+                return CLIResult(exitCode: 1, stdout: "", stderr: stderr + "roost: \(error)\n")
+            }
+        }
+        if !response.state.daemon.reachable {
+            return CLIResult(
+                exitCode: 1, stdout: Renderer.notRunning(context: render), stderr: stderr)
+        }
+        return CLIResult(
+            exitCode: 0, stdout: Renderer.log(response.log ?? [], context: render), stderr: stderr)
+    }
+}
+
+struct ConfigCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "config",
+        abstract: "Show configuration values and their sources.",
+        subcommands: [Show.self, Path.self],
+        defaultSubcommand: Show.self
+    )
+
+    struct Show: ParsableCommand, RoostAction {
+        static let configuration = CommandConfiguration(
+            commandName: "show",
+            abstract:
+                "Print each value and whether it came from built-in defaults, a file, or a flag."
+        )
+
+        @OptionGroup var globals: GlobalOptions
+
+        func perform(_ context: CLIContext) -> CLIResult {
+            let theme = makeTheme(globals, context)
+            let render = makeRender(theme, context)
+            return CLIResult(
+                exitCode: 0,
+                stdout: Renderer.configShow(
+                    context.config, path: context.configPath, exists: context.configExists,
+                    context: render)
+            )
+        }
+    }
+
+    struct Path: ParsableCommand, RoostAction {
+        static let configuration = CommandConfiguration(
+            commandName: "path",
+            abstract: "Print the configuration file path."
+        )
+
+        func perform(_ context: CLIContext) -> CLIResult {
+            CLIResult(exitCode: 0, stdout: context.configPath + "\n")
+        }
+    }
+}
+
+struct CompletionCommand: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "completion",
+        abstract: "Print a shell completion script."
+    )
+
+    enum Shell: String, ExpressibleByArgument {
+        case bash
+        case fish
+        case zsh
+    }
+
+    @Argument(help: "Shell to generate completions for.")
+    var shell: Shell
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let completionShell: CompletionShell
+        switch shell {
+        case .bash: completionShell = .bash
+        case .fish: completionShell = .fish
+        case .zsh: completionShell = .zsh
+        }
+        var script = Root.completionScript(for: completionShell)
+        if !script.hasSuffix("\n") { script.append("\n") }
+        return CLIResult(exitCode: 0, stdout: script)
+    }
+}
+
+struct Version: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "version",
+        abstract: "Print the roost version."
+    )
+
+    @OptionGroup var jsonOptions: JSONOptions
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        if jsonOptions.json {
+            struct Payload: Encodable {
+                var schemaVersion = 1
+                var version: String
+                enum CodingKeys: String, CodingKey {
+                    case schemaVersion = "schema_version"
+                    case version
+                }
+            }
+            do {
+                return CLIResult(
+                    exitCode: 0,
+                    stdout: try JSONOutput.encode(Payload(version: RoostCLI.version)))
+            } catch {
+                return CLIResult(exitCode: 1, stdout: "", stderr: "roost: \(error)\n")
+            }
+        }
+        return CLIResult(exitCode: 0, stdout: "roost \(RoostCLI.version)\n")
+    }
+}
+
+private func makeTheme(_ globals: GlobalOptions, _ context: CLIContext) -> Theme {
+    ThemePolicy.resolve(
+        asciiFlag: globals.ascii,
+        color: globals.color,
+        environment: context.environment,
+        stdoutIsTTY: context.stdoutIsTTY,
+        width: context.terminalWidth
+    )
+}
+
+private func makeRender(_ theme: Theme, _ context: CLIContext) -> RenderContext {
+    RenderContext(
+        theme: theme, locale: context.locale, timeZone: context.timeZone, config: context.config)
+}
+
+private func verboseLog(
+    _ globals: GlobalOptions, _ context: CLIContext, operation: String
+) -> String {
+    guard globals.verbose else { return "" }
+    return "roost: op=\(operation) socket=\(context.socketPath)\n"
+}
+
+private func presentDaemon(
+    sending: () throws -> Response,
+    operation: String,
+    globals: GlobalOptions,
+    json: Bool,
+    context: CLIContext,
+    screen: (StateSnapshot, RenderContext) -> String
+) -> CLIResult {
+    let theme = makeTheme(globals, context)
+    let render = makeRender(theme, context)
+    let stderr = verboseLog(globals, context, operation: operation)
+    let response: Response
+    do {
+        response = try sending()
+    } catch CLIClientError.notRunning {
+        return notRunningResult(json: json, render: render, stderr: stderr)
+    } catch {
+        return transportResult(error, render: render, stderr: stderr)
+    }
+    if json {
+        do {
+            let code: Int32 = (!response.state.daemon.reachable || response.error != nil) ? 1 : 0
+            return CLIResult(
+                exitCode: code, stdout: try JSONOutput.encode(response.state), stderr: stderr)
+        } catch {
+            return CLIResult(exitCode: 1, stdout: "", stderr: stderr + "roost: \(error)\n")
+        }
+    }
+    if let error = response.error {
+        return CLIResult(
+            exitCode: 1, stdout: Renderer.refusal(error, context: render), stderr: stderr)
+    }
+    if !response.state.daemon.reachable {
+        return CLIResult(
+            exitCode: 1, stdout: Renderer.notRunning(context: render), stderr: stderr)
+    }
+    return CLIResult(exitCode: 0, stdout: screen(response.state, render), stderr: stderr)
+}
+
+private func notRunningResult(json: Bool, render: RenderContext, stderr: String) -> CLIResult {
+    if json {
+        do {
+            return CLIResult(
+                exitCode: 1,
+                stdout: try JSONOutput.encode(StateSnapshot(daemon: DaemonInfo(reachable: false))),
+                stderr: stderr)
+        } catch {
+            return CLIResult(exitCode: 1, stdout: "", stderr: stderr + "roost: \(error)\n")
+        }
+    }
+    return CLIResult(exitCode: 1, stdout: Renderer.notRunning(context: render), stderr: stderr)
+}
+
+private func transportResult(_ error: Error, render: RenderContext, stderr: String) -> CLIResult {
+    let message: String
+    if case .transport(let text) = error as? CLIClientError {
+        message = text
+    } else if case .emptyResponse = error as? CLIClientError {
+        message = "the daemon returned no response"
+    } else {
+        message = String(describing: error)
+    }
+    return CLIResult(
+        exitCode: 1, stdout: Renderer.usage(message, hint: "roost status", context: render),
+        stderr: stderr)
+}
+
+private func describe(_ error: Error) -> String {
+    if let parse = error as? DurationParseError { return parse.description }
+    if let parse = error as? FloorParseError { return parse.description }
+    return String(describing: error)
+}

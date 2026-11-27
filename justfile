@@ -27,6 +27,32 @@ check: fmt build test
 run *args:
     swift run roost -- {{ args }}
 
+# Run the CLI against a FakeDaemon scenario on a temporary socket.
+demo scenario *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    swift build
+    sock="$(mktemp -u /tmp/roost-demo.XXXXXX.sock)"
+    .build/debug/roost-fakedaemon --socket "$sock" --scenario "{{ scenario }}" &
+    pid=$!
+    cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -f "$sock"; }
+    trap cleanup EXIT
+    for _ in $(seq 1 50); do
+        if [[ -S "$sock" ]]; then
+            break
+        fi
+        sleep 0.1
+    done
+    if [[ ! -S "$sock" ]]; then
+        echo "roost-fakedaemon did not create $sock" >&2
+        exit 1
+    fi
+    extra=({{ args }})
+    if [[ ${#extra[@]} -eq 0 ]]; then
+        extra=(status)
+    fi
+    ROOST_SOCKET="$sock" .build/debug/roost "${extra[@]}"
+
 # Stage this revision on HOST and build it in release mode there.
 remote-build host:
     scripts/remote.sh build {{ host }}

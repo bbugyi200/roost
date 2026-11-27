@@ -4,6 +4,14 @@ public enum ConfigValueSource: String, Equatable, Sendable {
     case builtIn
     case file
     case flag
+
+    public var displayName: String {
+        switch self {
+        case .builtIn: "built-in"
+        case .file: "file"
+        case .flag: "flag"
+        }
+    }
 }
 
 public struct Config: Equatable, Sendable {
@@ -65,6 +73,23 @@ public struct Config: Equatable, Sendable {
         return URL(fileURLWithPath: homeDirectory)
             .appendingPathComponent(".config/roost/config.toml")
             .path
+    }
+
+    public func source(for key: String) -> ConfigValueSource {
+        sources[key] ?? .builtIn
+    }
+
+    public static func load(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        homeDirectory: String = NSHomeDirectory(),
+        fileManager: FileManager = .default
+    ) throws -> (config: Config, path: String, exists: Bool) {
+        let path = defaultPath(environment: environment, homeDirectory: homeDirectory)
+        guard fileManager.fileExists(atPath: path) else {
+            return (Config(), path, false)
+        }
+        let contents = try String(contentsOfFile: path, encoding: .utf8)
+        return (try parse(contents, file: path), path, true)
     }
 
     public static func parse(_ contents: String, file: String = "<config>") throws -> Config {

@@ -73,7 +73,8 @@ let package = Package(
         ),
         .testTarget(
             name: "RoostCLITests",
-            dependencies: ["RoostCLI"]
+            dependencies: ["RoostCLI", "RoostCore", "RoostIPC", "RoostTestSupport"],
+            exclude: ["Goldens"]
         ),
     ] + platformTargets
 )

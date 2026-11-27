@@ -242,6 +242,7 @@ public final class UnixSocketServer: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !running else { return }
+        _ = unlink(path)
         let (address, length) = try UnixSocket.makeAddress(path: path)
         let descriptor = socket(AF_UNIX, UnixSocket.streamType(), 0)
         guard descriptor >= 0 else {

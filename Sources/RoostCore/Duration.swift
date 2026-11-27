@@ -180,9 +180,38 @@ public enum Format {
         formatter.locale = locale
         formatter.timeZone = timeZone
         formatter.calendar = calendar
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
+        formatter.amSymbol = "AM"
+        formatter.pmSymbol = "PM"
+        formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
+    }
+
+    /// Compact range used by `roost` status and `roost log`, for example `Tue 2:00–3:47 PM`.
+    public static func sessionRange(
+        started: Date,
+        ended: Date,
+        locale: Locale = .current,
+        timeZone: TimeZone = .current,
+        calendar: Calendar = .current
+    ) -> String {
+        let weekdayFormatter = DateFormatter()
+        weekdayFormatter.locale = locale
+        weekdayFormatter.timeZone = timeZone
+        weekdayFormatter.calendar = calendar
+        weekdayFormatter.dateFormat = "EEE"
+        let start = clock(started, locale: locale, timeZone: timeZone, calendar: calendar)
+        let end = clock(ended, locale: locale, timeZone: timeZone, calendar: calendar)
+        let range: String
+        if let startMeridiem = start.split(separator: " ").last,
+            let endMeridiem = end.split(separator: " ").last,
+            startMeridiem == endMeridiem,
+            let startTime = start.split(separator: " ").first
+        {
+            range = "\(startTime)–\(end)"
+        } else {
+            range = "\(start)–\(end)"
+        }
+        return "\(weekdayFormatter.string(from: started)) \(range)"
     }
 
     public static func temperature(_ value: Double) -> String {

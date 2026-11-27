@@ -1,0 +1,4 @@
+ ● roost is on · awake with the lid closed
+   until 4:32 PM (1h 30m) or 30% battery, whichever comes first
+   battery  82% · on battery · lid open · thermal nominal
+   → close the lid now · roost extend 30m · roost off

@@ -1,0 +1,2 @@
+ ● stopping · normal sleep is back
+   the Mac sleeps in a few seconds; this SSH connection will drop

@@ -1,0 +1,4 @@
+ - roost is off - closing the lid sleeps the Mac
+   battery  82% - on battery - lid open - thermal nominal
+   last     Tue 2:00-3:47 PM - battery reached 20% - slept
+   -> roost on            (defaults: 2h, stop at 20%)

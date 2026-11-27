@@ -1,0 +1,2 @@
+ ✗ battery is at 18%, at or below the 20% floor.
+   → plug in, or choose a lower floor.
