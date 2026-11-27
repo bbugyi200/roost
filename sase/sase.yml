@@ -1,1 +1,17 @@
 is_sase_managed: true
+
+tools:
+  check:
+    argv: [just, check]
+    description: Run the canonical Swift verification gate (format, build, tests).
+    stages: run_silent
+    inputs:
+      - justfile
+      - Package.swift
+      - Package.resolved
+      - .swift-format
+    args: deny
+    fingerprint:
+      toolchain:
+        just: [just, --version]
+        swift: [swift, --version]

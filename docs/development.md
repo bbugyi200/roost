@@ -1,0 +1,52 @@
+# Roost development
+
+## Gate
+
+`just check` is the gate. On Linux it covers the portable targets; on macOS it covers
+all targets. After every push to `main`, watch the exact-SHA GitHub Actions run to
+green with `/sase_monitor`, as for nut.
+
+## Linux (athena)
+
+athena has Swift 6.0.3 for Linux at `/usr/bin/swift`, so portable targets
+(`RoostCore`, `RoostIPC`, `RoostService`, `RoostCLI`, `roost`, `RoostTestSupport`,
+`roost-fakedaemon`) build and test there. The macOS-only targets (`RoostDaemon`,
+`roostd`, `RoostApp`) are declared inside `#if os(macOS)` in `Package.swift`, so plain
+`swift build` and `swift test` on Linux cover exactly the portable set with no extra
+flags. `swift format` ships with the toolchain; no separate install is needed.
+
+```sh
+just check    # fmt + build + test
+just run -- status
+just demo ... # from the cli phase on: FakeDaemon scenarios
+```
+
+## macOS
+
+The full gate runs on the Mac the same way (`just check`), plus the macOS CI job.
+The Mac may not have `just`, so remote steps use repo scripts, not recipes.
+
+## Reaching the Mac
+
+Probe with `ssh -o BatchMode=yes -o ConnectTimeout=8 mac true`. If the Mac is
+unreachable, ask Bryan to open the lid (`/sase_questions`) or wait with
+`/sase_monitor`. Never loop inside your own turn. Run remote commands through
+`ssh mac zsh -lc '<cmd>'` to get the login PATH (`/opt/homebrew/bin`,
+`/usr/local/bin`).
+
+## Remote builds
+
+`scripts/remote.sh build mac` streams `git archive <sha>` to
+`~/.cache/roost/src/<sha>/` on the Mac and builds there in release mode. It prints the
+absolute paths of the staged binaries, which is what sudo gates need, because
+executables are snapshotted on the target.
+
+```sh
+just remote-build mac
+```
+
+## Signing
+
+Try ad-hoc signing first. If notification authorization fails or does not survive two
+consecutive rebuilds, the `app` phase documents the self-signed "Roost Local"
+keychain outcome here.

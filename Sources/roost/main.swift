@@ -1,0 +1,3 @@
+import RoostCLI
+
+RoostCLI.run()
