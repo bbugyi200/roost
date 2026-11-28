@@ -64,7 +64,11 @@ keychain outcome here.
 ## End-to-end job
 
 `.github/workflows/e2e.yml` runs `scripts/e2e.sh` (bash 3.2) on a `macos-26`
-runner after a release build. It installs the fresh binaries, then exercises
+runner after a release build. Before install the script stages `min_floor = 5`
+in the install owner's config (`~/.config/roost/config.toml`, `/var/root`
+when installing with `--owner 0`) so the plan's `on 3m --floor 5` clears
+engine validation (hard minimum 5%); no engine rule is changed. It installs
+the fresh binaries, then exercises
 `on 3m --floor 5`, `extend 1m` plus `kill -9` resume within 30 s, `kill -STOP`
 failsafe recovery within 180 s (reporting the measured seconds), `on 2m`
 plus `off` with no forced sleep, and `uninstall`. The flag is read only with

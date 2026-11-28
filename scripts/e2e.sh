@@ -80,6 +80,18 @@ assert isinstance(probe["ssh_sessions"], list), probe
 print("probe ok: lid=unknown schema=1")
 PY
 
+# The plan exercises `on 3m --floor 5`, which the engine only accepts when the
+# install owner's policy allows it (hard minimum 5%). The default policy sets
+# min_floor 10, so stage an owner config with min_floor 5 before install. This
+# changes no engine rule.
+if [ "$USE_SUDO" = 1 ]; then OWNER_HOME="/var/root"; else OWNER_HOME="$HOME"; fi
+log "owner config home: $OWNER_HOME"
+mkdir -p "$OWNER_HOME/.config/roost" 2>/dev/null \
+  || sudo mkdir -p "$OWNER_HOME/.config/roost"
+printf 'min_floor = 5\n' >"$OWNER_HOME/.config/roost/config.toml" 2>/dev/null \
+  || printf 'min_floor = 5\n' | sudo tee "$OWNER_HOME/.config/roost/config.toml" >/dev/null
+log "staged owner config with min_floor = 5"
+
 # --- Step 1: install. ---
 log "step 1: install"
 if [ "$USE_SUDO" = 1 ]; then
