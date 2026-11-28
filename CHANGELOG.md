@@ -6,6 +6,11 @@
   diff / apply / verify installer for the CLI, roostd, both LaunchDaemons, and
   policy, plus session-ending uninstall with a failsafe interlock. The portable
   planner is golden-tested on Linux.
+- Implement macOS IOKit/IOPS sensors, pmset flag and display adapters, IOPM sleep
+  requests and power notifications, osascript fallback notifications, launchctl
+  recovery controls, bounded reverse host lookup, and utmpx SSH-session discovery.
+  Wire `roostd run`, `failsafe`, read-only `probe`, and `version`; add AppleScript
+  escaping coverage and a macOS CI probe that checks the VM lid and flag read-back.
 - Add the streaming socket server (concurrent connections, multi-request,
   0666 socket), the peer-authenticated dispatcher with acks and fallback, and
   the 5 s daemon runtime (heartbeat, status file, lid handling, SIGTERM,

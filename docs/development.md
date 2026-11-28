@@ -30,7 +30,10 @@ are forwarded to `roost` (default `status`).
 ## macOS
 
 The full gate runs on the Mac the same way (`just check`), plus the macOS CI job.
-The Mac may not have `just`, so remote steps use repo scripts, not recipes.
+The CI job also runs `roostd probe --json`, validates the schema and unknown VM
+lid reading, and confirms the `SleepDisabled` IORegistry line did not change. The
+probe is read-only and does not require root. The Mac may not have `just`, so
+remote steps use repo scripts, not recipes.
 
 ## Reaching the Mac
 
@@ -49,6 +52,7 @@ executables are snapshotted on the target.
 
 ```sh
 just remote-build mac
+ssh mac zsh -lc 'cd ~/.cache/roost/src/<sha> && .build/release/roostd probe --json'
 ```
 
 ## Signing

@@ -1,1 +1,4 @@
-print("roostd: under construction")
+import Darwin
+import RoostDaemon
+
+exit(RoostDaemon.main(arguments: Array(CommandLine.arguments.dropFirst())))

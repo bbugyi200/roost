@@ -5,7 +5,11 @@ import PackageDescription
     let platformTargets: [Target] = [
         .target(
             name: "RoostDaemon",
-            dependencies: ["RoostCore", "RoostService"]
+            dependencies: ["RoostCore", "RoostIPC", "RoostService"],
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("SystemConfiguration"),
+            ]
         ),
         .executableTarget(
             name: "roostd",
@@ -14,6 +18,10 @@ import PackageDescription
         .executableTarget(
             name: "RoostApp",
             dependencies: ["RoostCore", "RoostIPC"]
+        ),
+        .testTarget(
+            name: "RoostDaemonTests",
+            dependencies: ["RoostDaemon"]
         ),
     ]
 #else

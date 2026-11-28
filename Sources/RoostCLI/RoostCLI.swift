@@ -86,7 +86,7 @@ struct CLIContext: Sendable {
 
 /// ArgumentParser command tree, renderers, and the install planner.
 public enum RoostCLI {
-    public static let version = "0.1.0"
+    public static let version = RoostCore.version
 
     /// Entry point for the `roost` executable.
     public static func run() {

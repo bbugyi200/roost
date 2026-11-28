@@ -38,3 +38,24 @@ jobs:
           tool: just
       - name: Run the full gate
         run: just check
+      - name: Verify the read-only roostd probe
+        run: |
+          flag_before="$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -F '"SleepDisabled"' || true)"
+          swift run roostd probe --json > "$RUNNER_TEMP/roostd-probe.json"
+          flag_after="$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -F '"SleepDisabled"' || true)"
+          if [[ "$flag_before" != "$flag_after" ]]; then
+            echo "roostd probe changed SleepDisabled" >&2
+            exit 1
+          fi
+          python3 - "$RUNNER_TEMP/roostd-probe.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          probe = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert probe["schema_version"] == 1
+          assert probe["readings"]["lid"] == "unknown", probe["readings"]
+          assert isinstance(probe["io_registry"], dict)
+          assert isinstance(probe["ssh_sessions"], list)
+          print(json.dumps(probe, indent=2, sort_keys=True))
+          PY

@@ -2,6 +2,7 @@ import Foundation
 
 public enum RoostCore {
     public static let schemaVersion = 1
+    public static let version = "0.1.0"
 }
 
 public enum LidState: String, Codable, Sendable {

@@ -89,8 +89,14 @@ the flag clear before it boots out the failsafe job.
 `SessionClock`, `SensorSource`, `FlagBackend`, `SleepBackend`,
 `DisplaySleeper`, `FallbackNotifier`, `ServiceControl`, `SSHSessionSource`,
 `HostResolver`, and `ServiceLogger`. Portable tests inject
-`RoostTestSupport` fakes. The macOS adapters (IOKit, pmset, IOPM, osascript)
-land in a later phase. `SystemClock` is portable: `mach_continuous_time` on
+`RoostTestSupport` fakes. The macOS-only `RoostDaemon` target implements these
+seams with IOKit/IOPS sensors, fixed-argv `pmset`, IOPM sleep and power
+notifications, `launchctl` controls, `utmpx` SSH sessions, and an `osascript`
+fallback. Its sensor and power-event sources run on dedicated run-loop threads;
+`roostd run` starts the portable runtime, while `failsafe` performs one recovery
+pass. `roostd probe --json` reads sensors, the console user, SSH sessions, boot
+ID, and raw IORegistry values without writing state. `roostd version` shares the
+CLI's version constant. `SystemClock` is portable: `mach_continuous_time` on
 Darwin and `CLOCK_BOOTTIME` on Linux, so continuous time includes sleep.
 
 ## On-disk formats
