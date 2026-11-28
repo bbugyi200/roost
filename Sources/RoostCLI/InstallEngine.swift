@@ -33,11 +33,18 @@ enum Installer {
         let env = context.install
         let ownerUID = try resolveOwner(request.owner, host: env.host)
         let fromDirectory = request.from ?? env.host.executableDirectory
-        let binaries = try env.payload.load(from: fromDirectory)
         let ownerConfig = loadOwnerConfig(uid: ownerUID, context: context, host: env.host)
         let policy = PolicyFile(policy: ownerConfig.policy, ownerUID: ownerUID)
-        let desired = try InstallPlanner.desiredFiles(
-            layout: env.layout, binaries: binaries, policy: policy)
+        // Uninstall only removes; it must not require --from binaries.
+        // (Production /usr/local/bin contains roost but not roostd.)
+        let desired: [DesiredFile]
+        if request.kind == .install {
+            let binaries = try env.payload.load(from: fromDirectory)
+            desired = try InstallPlanner.desiredFiles(
+                layout: env.layout, binaries: binaries, policy: policy)
+        } else {
+            desired = []
+        }
         let observed = observe(layout: env.layout, fileSystem: env.fileSystem, kind: request.kind)
         let loaded = Set(
             InstallPlanner.jobs(layout: env.layout).filter { env.launchctl.isLoaded($0.label) }
