@@ -77,6 +77,12 @@ and crash recovery safe from duplicate sleep requests.
 tests run under a temp dir. The daemon ignores `ROOST_SOCKET`; only clients honor
 it.
 
+`roost install` and `roost uninstall` are plan-hashed: observe the on-disk bytes,
+mode, and owner, then plan, diff, apply, and verify. The hash covers desired
+files and the ordered action list. This phase installs the system half only;
+the app and LaunchAgent come later. Uninstall ends any session and verifies
+the flag clear before it boots out the failsafe job.
+
 ## Adapter protocols
 
 `RoostService` talks to the machine through `Sendable` seams:

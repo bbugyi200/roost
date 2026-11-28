@@ -37,8 +37,8 @@ struct Root: ParsableCommand {
             """,
         version: RoostCLI.version,
         subcommands: [
-            CompletionCommand.self, ConfigCommand.self, Extend.self, LogCommand.self, Off.self,
-            On.self, Status.self, Version.self,
+            CompletionCommand.self, ConfigCommand.self, Extend.self, Install.self,
+            LogCommand.self, Off.self, On.self, Status.self, Uninstall.self, Version.self,
         ],
         defaultSubcommand: Status.self
     )
@@ -340,6 +340,65 @@ struct CompletionCommand: ParsableCommand, RoostAction {
     }
 }
 
+struct InstallOptions: ParsableArguments {
+    @Flag(
+        name: [.customShort("n"), .customLong("dry-run")],
+        help: "Print the plan without applying it.")
+    var dryRun = false
+
+    @Flag(name: [.customShort("y"), .customLong("yes")], help: "Apply without prompting.")
+    var yes = false
+
+    @Option(name: .customLong("expect-plan"), help: "Refuse unless the plan hash matches.")
+    var expectPlan: String?
+
+    @Option(name: .customLong("from"), help: "Directory containing roost and roostd.")
+    var from: String?
+
+    @Option(name: .customLong("owner"), help: "Owner user name or uid.")
+    var owner: String?
+}
+
+struct Install: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "install",
+        abstract: "Install the CLI, roostd, both LaunchDaemons, and policy."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+    @OptionGroup var install: InstallOptions
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        Installer.run(
+            InstallRequest(
+                kind: .install, dryRun: install.dryRun, json: jsonOptions.json, yes: install.yes,
+                expectPlan: install.expectPlan, from: install.from, owner: install.owner,
+                globals: globals),
+            context: context)
+    }
+}
+
+struct Uninstall: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "uninstall",
+        abstract: "End any session, then remove roostd, both LaunchDaemons, and policy."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+    @OptionGroup var install: InstallOptions
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        Installer.run(
+            InstallRequest(
+                kind: .uninstall, dryRun: install.dryRun, json: jsonOptions.json, yes: install.yes,
+                expectPlan: install.expectPlan, from: install.from, owner: install.owner,
+                globals: globals),
+            context: context)
+    }
+}
+
 struct Version: ParsableCommand, RoostAction {
     static let configuration = CommandConfiguration(
         commandName: "version",
@@ -409,7 +468,7 @@ private final class WatchAccumulator: @unchecked Sendable {
     }
 }
 
-private func makeTheme(_ globals: GlobalOptions, _ context: CLIContext) -> Theme {
+func makeTheme(_ globals: GlobalOptions, _ context: CLIContext) -> Theme {
     ThemePolicy.resolve(
         asciiFlag: globals.ascii,
         color: globals.color,
@@ -419,7 +478,7 @@ private func makeTheme(_ globals: GlobalOptions, _ context: CLIContext) -> Theme
     )
 }
 
-private func makeRender(_ theme: Theme, _ context: CLIContext) -> RenderContext {
+func makeRender(_ theme: Theme, _ context: CLIContext) -> RenderContext {
     RenderContext(
         theme: theme, locale: context.locale, timeZone: context.timeZone, config: context.config)
 }

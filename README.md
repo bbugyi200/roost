@@ -8,9 +8,9 @@ reached, the mode ends and the Mac sleeps the way it normally does when the lid
 closes. A persistent menu-bar icon and start/stop notifications show at a glance
 whether a session is on.
 
-> Under construction: the portable session engine, v1 socket protocol, CLI, and
-> scripted fake daemon are in place. The macOS daemon, menu-bar app, and product
-> polish phases are still in progress.
+> Under construction: the portable session engine, v1 socket protocol, CLI,
+> installer, and scripted fake daemon are in place. The macOS daemon, menu-bar
+> app, and product polish phases are still in progress.
 
 See `docs/cli.md` for commands and `docs/agents.md` for the remote-agent contract.
 

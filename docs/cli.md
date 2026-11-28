@@ -17,12 +17,47 @@ The `roost` command is a stateless client of `roostd`. It never writes
 | `roost config path` | Configuration file path (`ROOST_CONFIG` overrides) |
 | `roost completion zsh\|bash\|fish` | Print a completion script |
 | `roost version` | Print `roost 0.1.0` |
+| `roost install` | Plan-hashed install of the CLI, roostd, both LaunchDaemons, and policy |
+| `roost uninstall` | End any session, then remove the system half |
 
 Global options: `--ascii`, `--color auto\|always\|never`, `-v/--verbose`.
 Machine output: `-j/--json` emits `{"schema_version": 1, …}`.
 
-`install`, `uninstall`, `doctor`, and `drill` arrive in later phases. They are
-not stubbed.
+`doctor` and `drill` arrive in later phases. They are not stubbed.
+
+## Install and uninstall
+
+```sh
+roost install|uninstall [-n/--dry-run] [-j/--json] [-y/--yes] \
+  [--expect-plan HASH] [--from DIR] [--owner USER|UID]
+```
+
+The flow is observe → plan → diff → apply → verify. The plan hash is sha256
+over canonical JSON of every desired file (path, content sha256, mode, uid,
+gid) and the ordered action list (`write`, `remove`, `bootout`, `bootstrap`,
+`kickstart`). A re-run with nothing to do prints `✓ Already converged` and
+exits 0.
+
+`--from` defaults to the directory of the running `roost` binary and must
+contain both `roost` and `roostd`. Policy `max_duration` and `min_floor` come
+from the owner's `~/.config/roost/config.toml` (via `getpwuid`, never root's
+`HOME`), clamped to the hard bounds. Owner resolution is `--owner`, then
+`SUDO_UID` when root, then `getuid()`; root without an owner refuses.
+
+Non-root `--dry-run` (or a TTY) prints the plan and the exact sudo command,
+which always includes `--yes --expect-plan HASH --from DIR --owner UID`.
+`--json` prints `{schema_version, plan_hash, converged, owner_uid, changes[],
+policy, sudo_argv[]}`. Submit `sudo_argv` through `/sase_sudo`. Never run the
+installer any other way. `--expect-plan` refuses on mismatch and prints both
+hashes with `→ roost install --dry-run`.
+
+Install refuses while a session is active (`→ roost off`). Uninstall first
+sends root `off {sleep: never, reason: uninstall}` over the socket, or
+`roostd failsafe --force --reason uninstall` if the socket is dead. If the
+flag cannot be verified clear, uninstall stops before touching the failsafe
+job and exits 1 with `sudo pmset -a disablesleep 0`. A foreign flag is
+reported and left alone. Runtime directories `/var/db/roost` and
+`/var/run/roost` are removed last.
 
 ## Output
 

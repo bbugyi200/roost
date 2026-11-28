@@ -133,6 +133,66 @@ public enum Copy {
         return ("Roost is off", "\(reasonText) \(ending)")
     }
 
+    public static func alreadyConverged() -> String {
+        "Already converged"
+    }
+
+    public static func installActiveSession() -> (message: String, hint: String) {
+        ("A Roost session is active.", "roost off")
+    }
+
+    public static func installOwnerMissing() -> (message: String, hint: String) {
+        (
+            "No install owner was resolved.",
+            "Pass --owner USER or run through sudo so SUDO_UID is set."
+        )
+    }
+
+    public static func installOwnerNotFound(_ spec: String) -> (message: String, hint: String) {
+        ("Owner \(spec) was not found.", "Pass a user name or numeric uid with --owner.")
+    }
+
+    public static func installMissingBinaries(_ directory: String) -> (
+        message: String, hint: String
+    ) {
+        (
+            "`--from \(directory)` must contain both roost and roostd.",
+            "Build both binaries into the same directory."
+        )
+    }
+
+    public static func installHashMismatch(actual: String, expected: String) -> (
+        message: String, hint: String
+    ) {
+        (
+            "The plan hash is \(actual); expected \(expected).",
+            "roost install --dry-run"
+        )
+    }
+
+    public static func installNeedsYes() -> (message: String, hint: String) {
+        ("Refusing to apply without confirmation.", "Re-run with --yes or --dry-run.")
+    }
+
+    public static func installApplyPrompt() -> String {
+        "Apply this plan? [y/N]"
+    }
+
+    public static func uninstallClearFailed() -> (message: String, hint: String) {
+        (
+            "The sleep setting could not be cleared.",
+            "sudo pmset -a disablesleep 0"
+        )
+    }
+
+    public static func uninstallForeignFlag() -> String {
+        "Sleep is disabled outside Roost; the flag was left unchanged."
+    }
+
+    public static func installVerifyFailed(_ detail: String) -> (message: String, hint: String) {
+        ("Install verification failed: \(detail).", "roost install --dry-run")
+    }
+
     public static func warningNotification(_ warning: Engine.WarningKind, endsAt: Date) -> (
         title: String, body: String
     ) {

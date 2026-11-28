@@ -102,7 +102,10 @@ struct RoostCLITests {
         #expect(run(["on", "nope"]).exitCode == 2)
         #expect(run(["not-a-command"]).exitCode == 2)
         #expect(run(["version"]).exitCode == 0)
-        #expect(run(["install"]).exitCode == 2)
+        #expect(run(["install"]).exitCode == 1)
+        #expect(run(["uninstall"]).exitCode == 1)
+        #expect(run(["install", "--help"]).exitCode == 0)
+        #expect(run(["uninstall", "--help"]).exitCode == 0)
     }
 
     @Test func originUsesSSHConnection() {

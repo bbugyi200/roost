@@ -118,6 +118,10 @@ public enum ThemePolicy {
         isatty(FileHandle.standardOutput.fileDescriptor) == 1
     }
 
+    public static func stdinIsTTY() -> Bool {
+        isatty(FileHandle.standardInput.fileDescriptor) == 1
+    }
+
     private static func wantsASCII(environment: [String: String]) -> Bool {
         if environment["TERM"] == "dumb" { return true }
         let locale =

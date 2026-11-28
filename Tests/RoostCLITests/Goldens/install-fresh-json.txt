@@ -1,0 +1,63 @@
+{
+  "changes" : [
+    {
+      "action" : "write",
+      "path" : "/usr/local/bin/roost"
+    },
+    {
+      "action" : "write",
+      "path" : "/usr/local/libexec/roost/roostd"
+    },
+    {
+      "action" : "write",
+      "path" : "/Library/LaunchDaemons/com.bbugyi.roostd.plist"
+    },
+    {
+      "action" : "write",
+      "path" : "/Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist"
+    },
+    {
+      "action" : "write",
+      "path" : "/Library/Application Support/Roost/policy.json"
+    },
+    {
+      "action" : "bootstrap",
+      "label" : "com.bbugyi.roostd",
+      "path" : "/Library/LaunchDaemons/com.bbugyi.roostd.plist"
+    },
+    {
+      "action" : "kickstart",
+      "label" : "com.bbugyi.roostd"
+    },
+    {
+      "action" : "bootstrap",
+      "label" : "com.bbugyi.roost-failsafe",
+      "path" : "/Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist"
+    },
+    {
+      "action" : "kickstart",
+      "label" : "com.bbugyi.roost-failsafe"
+    }
+  ],
+  "converged" : false,
+  "owner_uid" : 501,
+  "plan_hash" : "5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0",
+  "policy" : {
+    "max_duration_s" : 28800,
+    "min_floor_pct" : 10,
+    "owner_uid" : 501
+  },
+  "schema_version" : 1,
+  "sudo_argv" : [
+    "sudo",
+    "/from/roost",
+    "install",
+    "--yes",
+    "--expect-plan",
+    "5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0",
+    "--from",
+    "/from",
+    "--owner",
+    "501"
+  ]
+}

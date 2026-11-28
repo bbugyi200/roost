@@ -28,11 +28,13 @@ public struct CLIInvocation: Sendable {
     public var locale: Locale
     public var timeZone: TimeZone
     public var stdoutIsTTY: Bool
+    public var stdinIsTTY: Bool
     public var terminalWidth: Int?
     public var client: (any DaemonClient)?
     public var config: Config?
     public var configPath: String?
     public var configExists: Bool?
+    public var installEnvironment: InstallEnvironment?
 
     public init(
         arguments: [String],
@@ -41,11 +43,13 @@ public struct CLIInvocation: Sendable {
         locale: Locale = .current,
         timeZone: TimeZone = .current,
         stdoutIsTTY: Bool = ThemePolicy.stdoutIsTTY(),
+        stdinIsTTY: Bool = ThemePolicy.stdinIsTTY(),
         terminalWidth: Int? = nil,
         client: (any DaemonClient)? = nil,
         config: Config? = nil,
         configPath: String? = nil,
-        configExists: Bool? = nil
+        configExists: Bool? = nil,
+        installEnvironment: InstallEnvironment? = nil
     ) {
         self.arguments = arguments
         self.environment = environment
@@ -53,11 +57,13 @@ public struct CLIInvocation: Sendable {
         self.locale = locale
         self.timeZone = timeZone
         self.stdoutIsTTY = stdoutIsTTY
+        self.stdinIsTTY = stdinIsTTY
         self.terminalWidth = terminalWidth
         self.client = client
         self.config = config
         self.configPath = configPath
         self.configExists = configExists
+        self.installEnvironment = installEnvironment
     }
 }
 
@@ -67,12 +73,15 @@ struct CLIContext: Sendable {
     var locale: Locale
     var timeZone: TimeZone
     var stdoutIsTTY: Bool
+    var stdinIsTTY: Bool
     var terminalWidth: Int?
     var client: any DaemonClient
     var config: Config
     var configPath: String
     var configExists: Bool
     var socketPath: String
+    var install: InstallEnvironment
+    var usesInjectedInstallConfig: Bool
 }
 
 /// ArgumentParser command tree, renderers, and the install planner.
@@ -97,12 +106,12 @@ public enum RoostCLI {
     public static func execute(_ invocation: CLIInvocation) -> CLIResult {
         do {
             let context = try makeContext(invocation)
-            let parsed = try Root.parseAsRoot(invocation.arguments)
-            guard let action = parsed as? any RoostAction else {
-                return CLIResult(
-                    exitCode: 2, stdout: "", stderr: "roost: unhandled command\n")
+            var parsed = try Root.parseAsRoot(invocation.arguments)
+            if let action = parsed as? any RoostAction {
+                return action.perform(context)
             }
-            return action.perform(context)
+            try parsed.run()
+            return CLIResult(exitCode: 0, stdout: "", stderr: "")
         } catch {
             return parseFailure(error)
         }
@@ -121,18 +130,29 @@ public enum RoostCLI {
         }
         let socketPath = SocketPaths.client(environment: invocation.environment)
         let client = invocation.client ?? SocketDaemonClient(path: socketPath)
+        let install =
+            invocation.installEnvironment
+            ?? InstallEnvironment.production(
+                client: client,
+                environment: invocation.environment,
+                stdoutIsTTY: invocation.stdoutIsTTY,
+                stdinIsTTY: invocation.stdinIsTTY
+            )
         return CLIContext(
             environment: invocation.environment,
             now: invocation.now,
             locale: invocation.locale,
             timeZone: invocation.timeZone,
             stdoutIsTTY: invocation.stdoutIsTTY,
+            stdinIsTTY: invocation.stdinIsTTY,
             terminalWidth: invocation.terminalWidth,
             client: client,
             config: loaded.config,
             configPath: loaded.path,
             configExists: loaded.exists,
-            socketPath: socketPath
+            socketPath: socketPath,
+            install: install,
+            usesInjectedInstallConfig: invocation.config != nil
         )
     }
 

@@ -1,0 +1,6 @@
+ ✓ roost install plan · d8b2cfa0d09b92c4ef263fdda3c86851f0221e294762c953f67bae17a94845d1
+   write     /Library/Application Support/Roost/policy.json  0644 root:wheel
+            max_duration  8h → 12h
+            min_floor  10%
+            owner_uid  501
+   → sudo /from/roost install --yes --expect-plan d8b2cfa0d09b92c4ef263fdda3c86851f0221e294762c953f67bae17a94845d1 --from /from --owner 501

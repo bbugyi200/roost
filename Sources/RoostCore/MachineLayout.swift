@@ -82,6 +82,9 @@ public struct MachineLayout: Equatable, Sendable {
         join("Applications", "Roost.app", isDirectory: true)
     }
 
+    public static let rootUID: UInt32 = 0
+    public static let wheelGID: UInt32 = 0
+
     public static let recordMode: UInt16 = 0o644
     public static let heartbeatMode: UInt16 = 0o644
     public static let logMode: UInt16 = 0o644

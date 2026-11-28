@@ -165,6 +165,87 @@ public enum Renderer {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    public static func alreadyConverged(context: RenderContext) -> String {
+        context.theme.line(context.theme.ok, Copy.alreadyConverged(), role: .on) + "\n"
+    }
+
+    public static func notice(_ message: String, context: RenderContext) -> String {
+        let theme = context.theme
+        return theme.line(theme.warning, firstLowercased(message), role: .ending) + "\n"
+    }
+
+    public static func installPlan(
+        _ plan: InstallPlan, sudoArgv: [String], showSudo: Bool, context: RenderContext
+    ) -> String {
+        let theme = context.theme
+        let title = plan.kind == .install ? "roost install plan" : "roost uninstall plan"
+        var lines = [
+            theme.line(theme.ok, "\(title)\(theme.separator)\(plan.hash)", role: .on)
+        ]
+        for action in plan.actions {
+            lines.append(contentsOf: actionLines(action, plan: plan, theme: theme))
+        }
+        if showSudo {
+            lines.append(theme.hint(sudoArgv.joined(separator: " ")))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func actionLines(
+        _ action: InstallAction, plan: InstallPlan, theme: Theme
+    ) -> [String] {
+        let verb = action.kind.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)
+        switch action.kind {
+        case .write:
+            guard let path = action.path,
+                let file = plan.files.first(where: { $0.path == path })
+            else {
+                return ["   \(verb) \(action.path ?? "")"]
+            }
+            var lines = [
+                "   \(verb) \(path)  \(file.octalMode) \(ownerName(file.uid, file.gid))"
+            ]
+            if path.hasSuffix("policy.json") {
+                lines.append(contentsOf: policyLines(plan, theme: theme))
+            }
+            return lines
+        case .remove:
+            return ["   \(verb) \(action.path ?? "")"]
+        case .bootout, .kickstart:
+            return ["   \(verb) \(action.label ?? "")"]
+        case .bootstrap:
+            return ["   \(verb) \(action.label ?? "")  \(action.path ?? "")"]
+        }
+    }
+
+    private static func policyLines(_ plan: InstallPlan, theme: Theme) -> [String] {
+        let desired = plan.policy
+        let observed = plan.observedPolicy
+        func row(_ key: String, _ from: String?, _ to: String) -> String {
+            if let from, from != to {
+                return theme.paint("            \(key)  \(from) \(theme.arrow) \(to)", .dim)
+            }
+            return theme.paint("            \(key)  \(to)", .dim)
+        }
+        let maxTo = Format.durationWords(desired.maxDurationSeconds)
+        let maxFrom = observed.map { Format.durationWords($0.maxDurationSeconds) }
+        let floorTo = "\(desired.minFloorPercent)%"
+        let floorFrom = observed.map { "\($0.minFloorPercent)%" }
+        let ownerTo = desired.ownerUID.map { "\($0)" } ?? "none"
+        let ownerFrom = observed.flatMap { $0.ownerUID.map { "\($0)" } }
+        return [
+            row("max_duration", maxFrom, maxTo),
+            row("min_floor", floorFrom, floorTo),
+            row("owner_uid", ownerFrom, ownerTo),
+        ]
+    }
+
+    private static func ownerName(_ uid: UInt32, _ gid: UInt32) -> String {
+        let user = uid == 0 ? "root" : "\(uid)"
+        let group = gid == 0 ? "wheel" : "\(gid)"
+        return "\(user):\(group)"
+    }
+
     public static func usage(_ message: String, hint: String, context: RenderContext) -> String {
         let theme = context.theme
         return

@@ -61,6 +61,14 @@ public struct PolicyFile: Codable, Equatable, Sendable {
         return policy.clamped()
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(Int(maxDurationSeconds.rounded()), forKey: .maxDurationSeconds)
+        try container.encode(minFloorPercent, forKey: .minFloorPercent)
+        try container.encodeIfPresent(ownerUID, forKey: .ownerUID)
+    }
+
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `roost install` and `roost uninstall`: a plan-hashed observe / plan /
+  diff / apply / verify installer for the CLI, roostd, both LaunchDaemons, and
+  policy, plus session-ending uninstall with a failsafe interlock. The portable
+  planner is golden-tested on Linux.
 - Add the streaming socket server (concurrent connections, multi-request,
   0666 socket), the peer-authenticated dispatcher with acks and fallback, and
   the 5 s daemon runtime (heartbeat, status file, lid handling, SIGTERM,

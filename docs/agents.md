@@ -58,3 +58,23 @@ lease.
 
 `roost log --json` and `roost config show` are safe. `doctor` arrives in a
 later phase.
+
+## Install
+
+Get the plan hash without root, then submit the printed `sudo_argv` through
+`/sase_sudo`. Never run the installer any other way.
+
+```sh
+ssh mac zsh -lc 'roost install --dry-run --json'
+```
+
+The JSON object has `plan_hash`, `owner_uid`, `policy`, `changes`, and
+`sudo_argv`. That argv already includes `--yes --expect-plan <hash> --from
+<dir> --owner <uid>`. Uninstall is the same flow:
+
+```sh
+ssh mac zsh -lc 'roost uninstall --dry-run --json'
+```
+
+Install refuses while a session is active. Uninstall ends the session first
+and will not remove the failsafe job unless the sleep flag is verified clear.
