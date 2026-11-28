@@ -102,10 +102,9 @@ struct RoostCLITests {
         #expect(run(["on", "nope"]).exitCode == 2)
         #expect(run(["not-a-command"]).exitCode == 2)
         #expect(run(["version"]).exitCode == 0)
-        #expect(run(["install"]).exitCode == 1)
-        // Uninstall needs no --from binaries, so bare uninstall with nothing
-        // installed is already converged (exit 0), unlike install.
-        #expect(run(["uninstall"]).exitCode == 0)
+        // Bare install/uninstall exit codes depend on the ambient machine
+        // (real filesystem, real euid: containers run as root, macOS does
+        // not), so they are covered deterministically in InstallTests instead.
         #expect(run(["install", "--help"]).exitCode == 0)
         #expect(run(["uninstall", "--help"]).exitCode == 0)
     }

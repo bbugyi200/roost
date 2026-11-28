@@ -152,6 +152,26 @@ struct InstallTests {
         #expect(result.stdout.contains("without confirmation"))
     }
 
+    @Test func installFailsWhenFromBinariesAreMissing() {
+        let env = makeEnv()
+        env.payload.loadError = .missingBinaries("/from")
+        let result = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 1)
+        #expect(result.stdout.contains("must contain both roost and roostd"))
+    }
+
+    @Test func uninstallSucceedsWhenFromBinariesAreMissing() {
+        // Production /usr/local/bin holds roost but not roostd; uninstall only
+        // removes, so it must not require --from payloads.
+        let env = makeEnv()
+        env.payload.loadError = .missingBinaries("/from")
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        let result = run(["uninstall", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.contains("bootout"))
+    }
+
     @Test func applyFreshInstallWritesFilesAndStartsJobs() throws {
         let env = makeEnv()
         env.host.euid = 0
@@ -527,6 +547,7 @@ private final class FakeSessionProbe: InstallSessionProbe, @unchecked Sendable {
 private final class FakeInstallPayload: InstallPayload, @unchecked Sendable {
     var roost: Data
     var roostd: Data
+    var loadError: InstallFailure?
 
     init(roost: Data, roostd: Data) {
         self.roost = roost
@@ -534,6 +555,7 @@ private final class FakeInstallPayload: InstallPayload, @unchecked Sendable {
     }
 
     func load(from directory: String) throws -> InstallBinaries {
+        if let loadError { throw loadError }
         _ = directory
         return InstallBinaries(roost: roost, roostd: roostd)
     }
