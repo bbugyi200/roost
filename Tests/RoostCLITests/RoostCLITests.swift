@@ -103,7 +103,9 @@ struct RoostCLITests {
         #expect(run(["not-a-command"]).exitCode == 2)
         #expect(run(["version"]).exitCode == 0)
         #expect(run(["install"]).exitCode == 1)
-        #expect(run(["uninstall"]).exitCode == 1)
+        // Uninstall needs no --from binaries, so bare uninstall with nothing
+        // installed is already converged (exit 0), unlike install.
+        #expect(run(["uninstall"]).exitCode == 0)
         #expect(run(["install", "--help"]).exitCode == 0)
         #expect(run(["uninstall", "--help"]).exitCode == 0)
     }
