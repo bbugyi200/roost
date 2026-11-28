@@ -341,7 +341,7 @@ public final class IOPMSleep: SleepBackend, @unchecked Sendable {
             return
         }
         defer { _ = IOServiceClose(connection) }
-        let result = IOPMSleepSystem(connection, 0)
+        let result = IOPMSleepSystem(connection)
         guard result != kIOReturnSuccess else { return }
         try FixedCommand.run("/usr/bin/pmset", arguments: ["sleepnow"])
     }
@@ -372,12 +372,12 @@ public final class IOPMSleep: SleepBackend, @unchecked Sendable {
         poweredOn = poweredOnHandler
         lock.unlock()
 
-        if message == natural_t(kIOMessageCanSystemSleep), let argument {
+        if message == IOKitPowerMessage.canSystemSleep, let argument {
             _ = IOAllowPowerChange(port, Int(bitPattern: argument))
-        } else if message == natural_t(kIOMessageSystemWillSleep) {
+        } else if message == IOKitPowerMessage.systemWillSleep {
             if let argument { _ = IOAllowPowerChange(port, Int(bitPattern: argument)) }
             willSleep?()
-        } else if message == natural_t(kIOMessageSystemHasPoweredOn) {
+        } else if message == IOKitPowerMessage.systemHasPoweredOn {
             poweredOn?()
         }
     }
@@ -407,6 +407,13 @@ public final class IOPMSleep: SleepBackend, @unchecked Sendable {
         }
         if let notificationPort { IONotificationPortDestroy(notificationPort) }
     }
+}
+
+/// `IOMessage.h` exposes these macros through an expansion Swift cannot import.
+private enum IOKitPowerMessage {
+    static let canSystemSleep = natural_t(0xE000_0270)
+    static let systemWillSleep = natural_t(0xE000_0280)
+    static let systemHasPoweredOn = natural_t(0xE000_0300)
 }
 
 private func roostPowerMessage(

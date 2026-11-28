@@ -2,6 +2,7 @@ import Darwin
 import Dispatch
 import Foundation
 import RoostCore
+import RoostIPC
 import RoostService
 
 private struct VersionPayload: Encodable {

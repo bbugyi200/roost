@@ -30,9 +30,9 @@ case "$sha" in
     exit 2
     ;;
 esac
-# Literal $HOME: it expands on the remote side, never here.
-dest='$HOME/.cache/roost/src/'"$sha"
+# Keep $HOME literal locally so the remote shell expands it on the host.
+dest="\$HOME/.cache/roost/src/$sha"
 
-git archive "$sha" | ssh "$host" "mkdir -p '$dest' && tar -x -C '$dest'"
-binpath="$(ssh "$host" "cd '$dest' && swift build -c release 1>&2 && swift build -c release --show-bin-path")"
+git archive "$sha" | ssh "$host" "mkdir -p \"$dest\" && tar -x -C \"$dest\""
+binpath="$(ssh "$host" "cd \"$dest\" && swift build -c release 1>&2 && swift build -c release --show-bin-path")"
 printf 'staged %s:%s/roost\n' "$host" "$binpath"
