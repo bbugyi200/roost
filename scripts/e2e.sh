@@ -41,9 +41,15 @@ cli() {
 }
 
 flag_value() {
-  ioreg -r -c IOPMrootDomain -d 1 2>/dev/null \
-    | sed -n 's/.*"SleepDisabled"[[:space:]]*=[[:space:]]*\(Yes\|No\).*/\1/p' \
-    | head -n 1
+  local raw val
+  raw="$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -i 'SleepDisabled' | head -n 1 || true)"
+  [ -n "$raw" ] || return 0
+  val="$(printf '%s' "$raw" | sed -n 's/.*=[[:space:]]*//p' | tr -d ' "();' | head -n 1)"
+  case "$val" in
+    Yes|yes|1|true|True|TRUE) printf 'Yes' ;;
+    No|no|0|false|False|FALSE) printf 'No' ;;
+    *) return 0 ;;
+  esac
 }
 
 daemon_pid() {
@@ -123,7 +129,7 @@ done
 if [ "$FLAG_OK" = 1 ]; then
   log "flag is Yes after on"
 else
-  log "PROPOSED FOLLOW-UP: runner forbids disablesleep (on exit ok=$ON_OK, flag never Yes); skipping flag-set assertions"
+  log "PROPOSED FOLLOW-UP: runner forbids disablesleep (on exit ok=$ON_OK, flag never Yes, raw=[$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -i 'SleepDisabled' | head -n 1 || true)]); skipping flag-set assertions"
 fi
 cli status --json >"$E2E_TMP/status-2.json" || fail "status after on failed"
 if [ "$ON_OK" = 1 ]; then
