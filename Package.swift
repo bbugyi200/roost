@@ -53,7 +53,7 @@ let package = Package(
         ),
         .target(
             name: "RoostTestSupport",
-            dependencies: ["RoostCore", "RoostIPC"]
+            dependencies: ["RoostCore", "RoostIPC", "RoostService"]
         ),
         .executableTarget(
             name: "roost-fakedaemon",

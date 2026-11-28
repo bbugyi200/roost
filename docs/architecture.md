@@ -65,3 +65,45 @@ The failsafe keeps trying too.
 | `/Library/Application Support/Roost/policy.json`         | root:wheel 644 | root-enforced `max_duration`, `min_floor`, `owner_uid`       |
 | `/var/db/roost/{session.json,heartbeat,log.jsonl,lock}`   | root 644/600   | lease record, liveness, session history, mutation lock       |
 | `/var/run/roost/{roostd.sock,status}`                    | root           | socket (peer-checked) and the one-line status for tmux       |
+
+`RoostCore.MachineLayout` is the source of those paths (plus the CLI and
+`roostd` binaries and the labels `com.bbugyi.roostd` /
+`com.bbugyi.roost-failsafe`). Every component takes a root-directory override so
+tests run under a temp dir. The daemon ignores `ROOST_SOCKET`; only clients honor
+it.
+
+## Adapter protocols
+
+`RoostService` talks to the machine through `Sendable` seams:
+`SessionClock`, `SensorSource`, `FlagBackend`, `SleepBackend`,
+`DisplaySleeper`, `FallbackNotifier`, `ServiceControl`, `SSHSessionSource`,
+`HostResolver`, and `ServiceLogger`. Portable tests inject
+`RoostTestSupport` fakes. The macOS adapters (IOKit, pmset, IOPM, osascript)
+land in a later phase. `SystemClock` is portable: `mach_continuous_time` on
+Darwin and `CLOCK_BOOTTIME` on Linux, so continuous time includes sleep.
+
+## On-disk formats
+
+All files are UTF-8 JSON or text. Every JSON object carries `"schema_version": 1`.
+Writes are atomic: a temp file in the same directory, `fsync`, `rename`, then
+`fsync` the directory. `FileStore` (portable) owns the record, heartbeat, status
+line, rotating session log, and `flock` lock. A leftover temp file is ignored.
+A corrupt `session.json` is copied to `session.json.corrupt-<epoch>` and reported
+as "a record exists" rather than crashed on.
+
+| File | Mode | Format |
+| ---- | ---- | ------ |
+| `session.json` | 0644 | Lease record: `id`, `generation`, `owner_uid`, `origin` (wire form), `started_at`, `ends_at`, `max_ends_at` (ISO 8601 UTC), continuous deadlines, `floor_pct`, `status` (`arming` / `active` / `ending` / `ended`), `boot_id`, warning flags, and once ending: `reason_code`, `reason`, `sleep_policy`, `sleep` |
+| `heartbeat` | 0644 | `{pid, boot_id, wall_epoch, continuous, generation}`, rewritten every 5 s |
+| `log.jsonl` (+ `log.jsonl.1`) | 0644 | One row per finished session. Rotate at 1 MiB, keeping one old file. Newest-first reads walk the current file then the rotated file. The newest row can be rewritten for `woke_at`. |
+| `lock` | 0600 | `flock` target for every mutation; acquire with a timeout. The lock fd is never inherited. |
+| `status` | 0644 | `off\n` or `on <remaining_s> <ends_at_epoch> <normal\|ending\|problem>\n` |
+| `policy.json` | 0644 | `{max_duration_s, min_floor_pct, owner_uid}`, clamped to the hard bounds (≤ 24 h, ≥ 5%). Missing or unreadable policy yields built-in defaults with `owner_uid = nil` (root only) and problem `policy_missing`. |
+
+`reason_code` values: `deadline`, `battery_floor`, `battery_unreadable`,
+`thermal_critical`, `thermal_serious`, `battery_too_hot`, `stopped`, `rebooted`,
+`shutdown`, `logout`, `external_flag_change`, `flag_state_unknown`,
+`failsafe_recovery`, `uninstall`.
+
+`sleep` outcomes: `confirmed`, `requested`, `skipped_lid_open`,
+`skipped_lid_unknown`, `skipped_desk`, `skipped_policy` (`never`), `failed`.

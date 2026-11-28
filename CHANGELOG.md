@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add RoostService adapter protocols, `MachineLayout`, `PolicyFile`, on-disk
+  records, and the portable `FileStore` (atomic writes, flock, rotating session
+  log). RoostTestSupport fakes conform, with flag/sleep/lock fault injection.
 - Add the `roost` CLI: `status`, `on`, `extend`, `off`, `log`, `config`,
   `completion`, and `version`, with JSON contracts, FakeDaemon goldens, and
   `just demo`.
