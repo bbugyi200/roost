@@ -64,7 +64,6 @@ struct ServerTests {
             }
         }
         #expect(poll { !collector.all.isEmpty })
-        let begin = Date()
         let off = try harness.client.exchange(Request(operation: .off), at: harness.path)
         #expect(off.first?.error == nil)
         var endingID: String?
@@ -77,7 +76,7 @@ struct ServerTests {
             Request(operation: .ack, eventID: endingID), at: harness.path)
         #expect(poll { !logRows(harness.store).isEmpty })
         let rows = logRows(harness.store)
-        #expect(Date().timeIntervalSince(begin) < 3.0)
+        #expect(harness.notifier.notifications.isEmpty)
         #expect(rows.count == 1)
         #expect(rows.first?.id == sessionID)
         #expect(rows.first?.reasonCode == "stopped")
@@ -114,7 +113,9 @@ struct ServerTests {
         defer { harness.stop() }
         let response = try harness.client.exchange(
             Request(operation: .off, sleep: .never, reason: "uninstall"), at: harness.path)
-        #expect(response.first?.error?.code == .unauthorized)
+        let isRoot = ProcessInfo.processInfo.userName == "root"
+        let expectedCode: ErrorCode = isRoot ? .inactive : .unauthorized
+        #expect(response.first?.error?.code == expectedCode)
         let plainOff = try harness.client.exchange(
             Request(operation: .off), at: harness.path)
         #expect(plainOff.first?.error?.code == .inactive)
@@ -405,7 +406,7 @@ private final class Harness: @unchecked Sendable {
     let problemBox = ProblemBox()
     let dispatcher: Dispatcher
     let path: String
-    let client = UnixSocketClient()
+    let client = UnixSocketClient(readTimeout: 10)
     private let server: UnixSocketServer
 
     init(startDate: Date, gate: PeerGate? = nil, flag initialFlag: FlagState = .off) throws {

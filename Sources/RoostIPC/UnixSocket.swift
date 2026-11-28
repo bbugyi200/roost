@@ -277,7 +277,10 @@ public struct UnixSocketClient: Sendable {
 
     private func setTimeout(_ timeout: TimeInterval, option: Int32, descriptor: Int32) throws {
         let micros = max(Int((timeout * 1_000_000).rounded()), 1)
-        var value = timeval(tv_sec: micros / 1_000_000, tv_usec: micros % 1_000_000)
+        var value = timeval(
+            tv_sec: micros / 1_000_000,
+            tv_usec: suseconds_t(micros % 1_000_000)
+        )
         guard
             setsockopt(
                 descriptor, SOL_SOCKET, option, &value, socklen_t(MemoryLayout<timeval>.size)) == 0
