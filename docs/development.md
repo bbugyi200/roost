@@ -60,3 +60,22 @@ ssh mac zsh -lc 'cd ~/.cache/roost/src/<sha> && .build/release/roostd probe --js
 Try ad-hoc signing first. If notification authorization fails or does not survive two
 consecutive rebuilds, the `app` phase documents the self-signed "Roost Local"
 keychain outcome here.
+
+## End-to-end job
+
+`.github/workflows/e2e.yml` runs `scripts/e2e.sh` (bash 3.2) on a `macos-26`
+runner after a release build. It installs the fresh binaries, then exercises
+`on 3m --floor 5`, `extend 1m` plus `kill -9` resume within 30 s, `kill -STOP`
+failsafe recovery within 180 s (reporting the measured seconds), `on 2m`
+plus `off` with no forced sleep, and `uninstall`. The flag is read only with
+`ioreg -r -c IOPMrootDomain -d 1`; the script never writes `SleepDisabled`
+directly. The `off` step asserts the newest log row has
+`sleep: skipped_lid_unknown`, every row in the job has a `skipped_*` outcome,
+`pmset -g log` gained no `Software Sleep` line, and the roostd log stream has
+no `IOPMSleepSystem` or `sleepnow` call (safety rule 3). If the console user
+is not the runner user, the job installs with `--owner 0` and drives the CLI
+through `sudo`. If the runner forbids `disablesleep`, the script skips only
+the flag-set assertions and keeps install, recovery, off/log, and uninstall.
+Iterate with `gh workflow run e2e.yml --ref <scratch-branch>` (watch with
+`/sase_monitor`, never in-turn loops), land on `main`, and watch both
+workflows for that SHA to green. Delete scratch branches after landing.

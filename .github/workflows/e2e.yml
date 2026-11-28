@@ -1,0 +1,39 @@
+# End-to-end exercise for roost on a macOS runner.
+#
+# It installs the freshly built release binaries, then exercises on, extend,
+# kill -9 resume, SIGSTOP failsafe recovery, off with no forced sleep, and
+# uninstall. See scripts/e2e.sh for the step-by-step assertions and
+# docs/development.md for how to iterate on a scratch branch.
+
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: just
+      - name: Build the release binaries
+        run: swift build -c release
+      - name: Run the end-to-end exercise
+        run: scripts/e2e.sh
+      - name: Cleanup roost and dump the daemon log
+        if: always()
+        run: |
+          sudo /usr/local/bin/roost uninstall --yes || true
+          log show --predicate 'subsystem == "com.bbugyi.roost"' --last 30m || true
