@@ -238,6 +238,17 @@ private func connectSocket(at path: String) throws -> Int32 {
     #endif
     let fd = socket(AF_UNIX, streamType, 0)
     guard fd >= 0 else { throw UnixSocketError.system(operation: "socket", code: errno) }
+    #if canImport(Darwin)
+        var noSignal: Int32 = 1
+        guard
+            setsockopt(
+                fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0
+        else {
+            let code = errno
+            _ = close(fd)
+            throw UnixSocketError.system(operation: "setsockopt(SO_NOSIGPIPE)", code: code)
+        }
+    #endif
     var address = sockaddr_un()
     let capacity = MemoryLayout.size(ofValue: address.sun_path)
     guard path.utf8.count + 1 <= capacity else {

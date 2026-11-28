@@ -18,7 +18,7 @@ build:
 
 # Run the test suite.
 test:
-    swift test
+    swift test --no-parallel
 
 # Run the canonical formatting, build, and test gate.
 check: fmt build test

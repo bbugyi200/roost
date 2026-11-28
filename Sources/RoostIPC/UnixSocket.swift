@@ -475,6 +475,7 @@ public final class UnixSocketServer: @unchecked Sendable {
                 if stillRunning { continue }
                 return
             }
+            UnixSocket.configureNoSignal(client)
             lock.lock()
             liveConnections += 1
             let overLimit = liveConnections > maxConnections
