@@ -74,41 +74,30 @@ struct Status: ParsableCommand, RoostAction {
         let theme = makeTheme(globals, context)
         let render = makeRender(theme, context)
         let stderr = verboseLog(globals, context, operation: "subscribe")
-        let responses: [Response]
+        let json = jsonOptions.json
+        let tty = context.stdoutIsTTY
+        let accumulator = WatchAccumulator()
         do {
-            responses = try context.client.subscribe(Request(operation: .subscribe))
+            try context.client.stream(Request(operation: .subscribe)) { response in
+                accumulator.append(response, json: json, tty: tty, render: render)
+                return !accumulator.failed
+            }
         } catch CLIClientError.notRunning {
             return notRunningResult(json: jsonOptions.json, render: render, stderr: stderr)
         } catch {
             return transportResult(error, render: render, stderr: stderr)
         }
-        if responses.isEmpty {
+        if accumulator.failed {
+            return CLIResult(
+                exitCode: 1, stdout: accumulator.stdout, stderr: stderr + "roost: encoding failed\n"
+            )
+        }
+        if accumulator.frames == 0 {
             return perform(
                 replacingWatch: context)
         }
-        var stdout = ""
-        var code: Int32 = 0
-        for (index, response) in responses.enumerated() {
-            if !response.state.daemon.reachable || response.error != nil { code = 1 }
-            if jsonOptions.json {
-                do {
-                    stdout += try JSONOutput.encode(response.state)
-                } catch {
-                    return CLIResult(
-                        exitCode: 1, stdout: stdout,
-                        stderr: stderr + "roost: \(error)\n")
-                }
-                continue
-            }
-            if context.stdoutIsTTY {
-                if index > 0 { stdout += "\u{001B}[H\u{001B}[J" }
-                stdout += Renderer.status(response.state, context: render)
-            } else {
-                stdout += Renderer.compact(response.state, context: render)
-                if !stdout.hasSuffix("\n") { stdout += "\n" }
-            }
-        }
-        return CLIResult(exitCode: code, stdout: stdout, stderr: stderr)
+        return CLIResult(
+            exitCode: accumulator.code, stdout: accumulator.stdout, stderr: stderr)
     }
 
     private func perform(replacingWatch context: CLIContext) -> CLIResult {
@@ -378,6 +367,45 @@ struct Version: ParsableCommand, RoostAction {
             }
         }
         return CLIResult(exitCode: 0, stdout: "roost \(RoostCLI.version)\n")
+    }
+}
+
+/// Single-threaded watch accumulator. `stream` invokes the callback on the
+/// calling thread, so no locking is needed.
+private final class WatchAccumulator: @unchecked Sendable {
+    var stdout = ""
+    var code: Int32 = 0
+    var frames = 0
+    var failed = false
+    private var last = ""
+
+    func append(_ response: Response, json: Bool, tty: Bool, render: RenderContext) {
+        frames += 1
+        if !response.state.daemon.reachable || response.error != nil { code = 1 }
+        if tty {
+            let body = Renderer.status(response.state, context: render)
+            if body != last {
+                if frames > 1 { stdout += "\u{001B}[H\u{001B}[J" }
+                stdout += body
+                last = body
+            }
+            return
+        }
+        let frame: String
+        if json {
+            guard let encoded = try? JSONOutput.encode(response.state) else {
+                failed = true
+                return
+            }
+            frame = encoded
+        } else {
+            let line = Renderer.compact(response.state, context: render)
+            frame = line.hasSuffix("\n") ? line : line + "\n"
+        }
+        if frame != last {
+            stdout += frame
+            last = frame
+        }
     }
 }
 

@@ -112,3 +112,45 @@ as "a record exists" rather than crashed on.
 
 `sleep` outcomes: `confirmed`, `requested`, `skipped_lid_open`,
 `skipped_lid_unknown`, `skipped_desk`, `skipped_policy` (`never`), `failed`.
+
+## Socket server, dispatcher, and runtime
+
+`UnixSocketServer` is concurrent and streaming: each accepted connection runs on
+its own dispatch work item (at most 32 live; extras are closed), and a
+connection serves any number of requests, so `subscribe` and `ack` can share
+one. The 64 KiB line cap, the v1 version check, and `SO_NOSIGPIPE` /
+`MSG_NOSIGNAL` still hold. The socket is `0666` inside the `0755`
+`/var/run/roost`. `UnixSocketClient.stream` uses the 1 s connect timeout and a
+15 s inter-line read timeout: ticks arrive every 5 s, so silence means a hung
+daemon.
+
+`Dispatcher` is peer-checked: `getpeereid` uid must be 0 or `policy.owner_uid`,
+else every op gets `unauthorized`. `sleep: "never"` and `reason: "uninstall"`
+are root-only. Mutating ops and `status` go through one serial queue; `ack`
+bypasses it, so an end transaction waiting for an ack can never deadlock. `on`
+resolves `ssh{ip}` through `HostResolver` before storing it. `off` replies with
+the ending snapshot before the end transaction runs off the op queue. `extend`
+goes through the engine, which applies the cap anchored at start. Every response
+carries a full `StateSnapshot`: projection over a 10-minute discharge ring,
+`ssh_sessions`, `last` from the newest log row, and `problem`.
+
+`DaemonRuntime` ticks every 5 s and on sensor change (debounced 250 ms): fresh
+readings, `Engine.step`, warnings with ack (1 s) and fallback, `beginEnd` into
+the end transaction, heartbeat and status-file writes, and a `state` push to
+subscribers. `started` carries `need_ack` (1 s, then the fallback); `ending`
+waits up to 3 s, or 1 s for critical-thermal and shutdown ends. On each
+open→closed transition during an active session it calls `displaySleepNow`
+once and emits `lid`. SIGTERM ends with `shutdown` / `never` on the 1 s
+budget, then exits 0. A console uid changing away from the owner ends with
+`logout`. Startup ensures directories, runs recovery, seeds the engine, then
+listens; a stale socket is replaced.
+
+Additive v1 fields (still v1): `off` accepts `sleep: "never"` and
+`reason: "uninstall"` from root peers only. `SessionLogEntry` and
+`LastSessionSnapshot` gain `id`, `origin`, `reason_code`, `sleep`, and
+`woke_at`; `slept` stays and means `sleep == "confirmed"`. `StateSnapshot`
+gains an optional `problem {code, message, hint}` (`foreign_flag`,
+`clear_failed`, `flag_unknown`, `policy_missing`). `subscribe` streams a
+`state` event first, then one per tick plus `started`, `warning`, `lid`,
+`ending`, `ended`, and `problem` events; `started`, `warning`, and `ending`
+carry `event_id` with `need_ack`, answered by `ack` on any connection.

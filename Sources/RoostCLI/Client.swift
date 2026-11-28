@@ -16,6 +16,7 @@ public enum CLIClientError: Error, Equatable, Sendable {
 public protocol DaemonClient: Sendable {
     func send(_ request: Request) throws -> Response
     func subscribe(_ request: Request) throws -> [Response]
+    func stream(_ request: Request, onResponse: @escaping @Sendable (Response) -> Bool) throws
 }
 
 public struct SocketDaemonClient: DaemonClient {
@@ -36,6 +37,17 @@ public struct SocketDaemonClient: DaemonClient {
         try exchange(request)
     }
 
+    public func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        do {
+            try client.stream(request, at: path, onResponse: onResponse)
+        } catch let error as UnixSocketError {
+            if isMissing(error) { throw CLIClientError.notRunning }
+            throw CLIClientError.transport(error.description)
+        }
+    }
+
     private func exchange(_ request: Request) throws -> [Response] {
         do {
             return try client.exchange(request, at: path)
@@ -49,6 +61,8 @@ public struct SocketDaemonClient: DaemonClient {
         switch error {
         case .connectionTimedOut, .invalidPath:
             true
+        case .streamTimedOut:
+            false
         case .system(_, let code):
             [ENOENT, ECONNREFUSED, ECONNRESET, ENOTSOCK, ETIMEDOUT, EHOSTUNREACH].contains(code)
         }

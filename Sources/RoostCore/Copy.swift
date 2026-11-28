@@ -77,6 +77,34 @@ public enum Copy {
             : "\(reason.description) Normal sleep is back."
     }
 
+    public static func unauthorized() -> (message: String, hint: String) {
+        (
+            "This user is not authorized.",
+            "Run the command as the console user."
+        )
+    }
+
+    public static func inactiveSession() -> (message: String, hint: String) {
+        (
+            "No session is active.",
+            "Use `roost status`."
+        )
+    }
+
+    public static func clearFailedProblem() -> (message: String, hint: String) {
+        (
+            "The sleep setting could not be cleared.",
+            "Run `roost off`, then inspect the sleep setting."
+        )
+    }
+
+    public static func policyMissingProblem() -> (message: String, hint: String) {
+        (
+            "No policy file was found; built-in defaults apply.",
+            "Ask an administrator to review the policy."
+        )
+    }
+
     public static func startNotification(endsAt: Date, floor: Int, origin: SessionOrigin) -> (
         title: String, body: String
     ) {

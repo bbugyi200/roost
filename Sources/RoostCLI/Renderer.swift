@@ -25,13 +25,18 @@ public struct RenderContext: Sendable {
 
 public enum Renderer {
     public static func status(_ snapshot: StateSnapshot, context: RenderContext) -> String {
+        let base: String
         if !snapshot.daemon.reachable {
-            return notRunning(context: context)
+            base = notRunning(context: context)
+        } else if snapshot.active, let session = snapshot.session {
+            base = onStatus(snapshot: snapshot, session: session, context: context)
+        } else {
+            base = offStatus(snapshot, context: context)
         }
-        if snapshot.active, let session = snapshot.session {
-            return onStatus(snapshot: snapshot, session: session, context: context)
-        }
-        return offStatus(snapshot, context: context)
+        guard let problem = snapshot.problem else { return base }
+        let theme = context.theme
+        return base + theme.line(theme.fail, problem.message, role: .problem) + "\n"
+            + theme.hint(problem.hint) + "\n"
     }
 
     public static func compact(_ snapshot: StateSnapshot, context: RenderContext) -> String {

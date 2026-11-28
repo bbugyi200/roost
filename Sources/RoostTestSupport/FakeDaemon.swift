@@ -1,4 +1,5 @@
 import Foundation
+import RoostCore
 import RoostIPC
 
 public enum FakeDaemonScenario: Equatable, Sendable {
@@ -6,6 +7,7 @@ public enum FakeDaemonScenario: Equatable, Sendable {
     case on
     case endingSoon
     case problem
+    case problemState
     case refusal(ErrorCode)
     case notInstalled
 
@@ -15,6 +17,7 @@ public enum FakeDaemonScenario: Equatable, Sendable {
         case "on": return .on
         case "ending-soon", "ending_soon": return .endingSoon
         case "problem": return .problem
+        case "problem-state", "problem_state": return .problemState
         case "not-installed", "not_installed": return .notInstalled
         default:
             guard let code = ErrorCode(rawValue: name.replacingOccurrences(of: "-", with: "_"))
@@ -212,6 +215,24 @@ public final class FakeDaemon: @unchecked Sendable {
             activeSnapshot(remaining: 300)
         case .problem:
             StateSnapshot(daemon: DaemonInfo(reachable: false), lid: "unknown", thermal: "unknown")
+        case .problemState:
+            StateSnapshot(
+                active: false,
+                battery: BatterySnapshot(percent: 61, onAC: false, charging: false),
+                lid: "closed",
+                thermal: "nominal",
+                last: LastSessionSnapshot(
+                    startedAt: "2026-11-24T19:00:00Z",
+                    endedAt: "2026-11-24T20:47:00Z",
+                    reason: "battery reached 20%",
+                    slept: true
+                ),
+                problem: ProblemSnapshot(
+                    code: "foreign_flag",
+                    message: Copy.refusalMessage(.foreignFlag),
+                    hint: Copy.refusalHint(.foreignFlag)
+                )
+            )
         case .refusal:
             StateSnapshot(
                 active: false, battery: BatterySnapshot(percent: 18), lid: "open",
@@ -229,6 +250,8 @@ public final class FakeDaemon: @unchecked Sendable {
             [Event(type: .state), Event(type: .warning, detail: "ending soon")]
         case .problem:
             [Event(type: .problem, detail: "daemon unavailable")]
+        case .problemState:
+            [Event(type: .state), Event(type: .problem, detail: "foreign_flag")]
         case .refusal(let code):
             [Event(type: .problem, detail: code.rawValue)]
         case .notInstalled:

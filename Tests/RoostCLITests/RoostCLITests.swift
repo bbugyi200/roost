@@ -26,6 +26,7 @@ struct RoostCLITests {
             ("on", .on),
             ("ending-soon", .endingSoon),
             ("problem", .problem),
+            ("problem-state", .problemState),
             ("not-installed", .notInstalled),
             ("below-floor", .refusal(.belowFloor)),
         ]
@@ -128,6 +129,51 @@ struct RoostCLITests {
         #expect(!result.stdout.contains("████"))
     }
 
+    @Test func watchDeduplicatesIdenticalStates() {
+        let on = StateSnapshot(
+            active: true,
+            session: SessionSnapshot(
+                id: "s1", endsAt: "2026-11-27T21:32:00Z", remainingSeconds: 6120,
+                floorPercent: 20, origin: "cli", maxEndsAt: "2026-11-28T02:50:00Z"),
+            battery: BatterySnapshot(percent: 61),
+            lid: "closed",
+            thermal: "nominal"
+        )
+        let off = StateSnapshot(
+            battery: BatterySnapshot(percent: 61), lid: "open", thermal: "nominal")
+        let repeated = watch(
+            ["status", "--watch", "--color", "never"],
+            script: [Response(id: "a", state: on), Response(id: "b", state: on)]
+        )
+        #expect(repeated.exitCode == 0)
+        #expect(repeated.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 1)
+        let changed = watch(
+            ["status", "--watch", "--color", "never"],
+            script: [Response(id: "a", state: on), Response(id: "b", state: off)]
+        )
+        #expect(changed.exitCode == 0)
+        #expect(changed.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 2)
+    }
+
+    @Test func watchExitsOneWhenTheStreamTimesOut() {
+        let result = RoostCLI.execute(
+            CLIInvocation(
+                arguments: ["status", "--watch", "--color", "never"],
+                environment: [:],
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: false,
+                terminalWidth: 80,
+                client: TimeoutClient(),
+                config: Config(),
+                configPath: "/tmp/roost-test.toml",
+                configExists: false
+            ))
+        #expect(result.exitCode == 1)
+        #expect(result.stdout.contains("timed out"))
+    }
+
     @Test func versionAndCompletionAndConfigPath() {
         #expect(run(["version"]).stdout == "roost 0.1.0\n")
         let completion = run(["completion", "zsh"])
@@ -181,6 +227,23 @@ struct RoostCLITests {
         #expect(result.exitCode == 1)
         #expect(result.stdout.contains("roost isn't running on this Mac"))
         #expect(result.stdout.contains("sudo roost install"))
+    }
+
+    private func watch(_ arguments: [String], script: [Response]) -> CLIResult {
+        RoostCLI.execute(
+            CLIInvocation(
+                arguments: arguments,
+                environment: [:],
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: false,
+                terminalWidth: 80,
+                client: ScriptClient(script: script),
+                config: Config(),
+                configPath: "/tmp/roost-test.toml",
+                configExists: false
+            ))
     }
 
     private func run(
@@ -260,9 +323,67 @@ private struct TestClient: DaemonClient {
     func subscribe(_ request: Request) throws -> [Response] {
         daemon.handle(request)
     }
+
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        for response in daemon.handle(request) {
+            if !onResponse(response) { break }
+        }
+    }
+}
+
+private struct ScriptClient: DaemonClient {
+    let script: [Response]
+
+    func send(_ request: Request) throws -> Response {
+        guard let first = script.first else { throw CLIClientError.emptyResponse }
+        _ = request
+        return first
+    }
+
+    func subscribe(_ request: Request) throws -> [Response] {
+        _ = request
+        return script
+    }
+
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        _ = request
+        for response in script {
+            if !onResponse(response) { break }
+        }
+    }
+}
+
+private struct TimeoutClient: DaemonClient {
+    func send(_ request: Request) throws -> Response {
+        _ = request
+        throw CLIClientError.transport("Unix socket stream timed out.")
+    }
+
+    func subscribe(_ request: Request) throws -> [Response] {
+        _ = request
+        throw CLIClientError.transport("Unix socket stream timed out.")
+    }
+
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        _ = request
+        _ = onResponse
+        throw CLIClientError.transport("Unix socket stream timed out.")
+    }
 }
 
 private struct MissingDaemon: DaemonClient {
     func send(_ request: Request) throws -> Response { throw CLIClientError.notRunning }
     func subscribe(_ request: Request) throws -> [Response] { throw CLIClientError.notRunning }
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        _ = onResponse
+        throw CLIClientError.notRunning
+    }
 }

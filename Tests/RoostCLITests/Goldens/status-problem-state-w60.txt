@@ -1,0 +1,6 @@
+ [2m○[0m roost is off · closing the lid sleeps the Mac
+   battery  61% · on battery · lid closed · thermal nominal
+   last     Tue 2:00–3:47 PM · battery reached 20% · slept
+   → roost on            (defaults: 2h, stop at 20%)
+ [31m✗[0m Sleep is disabled outside Roost.
+   → Inspect the sleep setting before starting a session.

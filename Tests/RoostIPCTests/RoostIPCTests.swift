@@ -144,8 +144,13 @@ struct RoostIPCTests {
         #expect(response[0].id == "status-1")
         #expect(response[0].state.active)
 
-        let events = try UnixSocketClient().exchange(
-            Request(id: "subscribe-1", operation: .subscribe), at: path)
+        var events: [Response] = []
+        try UnixSocketClient().stream(
+            Request(id: "subscribe-1", operation: .subscribe), at: path
+        ) { response in
+            events.append(response)
+            return events.count < 2
+        }
         #expect(events.count == 2)
         #expect(events.last?.event?.needAck == true)
     }

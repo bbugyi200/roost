@@ -36,6 +36,7 @@ public enum Operation: String, Codable, Sendable {
 public enum SleepMode: String, Codable, Sendable {
     case auto
     case now
+    case never
 }
 
 public struct Request: Codable, Equatable, Sendable {
@@ -47,6 +48,7 @@ public struct Request: Codable, Equatable, Sendable {
     public var origin: String?
     public var extensionSeconds: Int?
     public var sleep: SleepMode?
+    public var reason: String?
     public var eventID: String?
     public var limit: Int?
 
@@ -59,6 +61,7 @@ public struct Request: Codable, Equatable, Sendable {
         origin: String? = nil,
         extensionSeconds: Int? = nil,
         sleep: SleepMode? = nil,
+        reason: String? = nil,
         eventID: String? = nil,
         limit: Int? = nil
     ) {
@@ -70,6 +73,7 @@ public struct Request: Codable, Equatable, Sendable {
         self.origin = origin
         self.extensionSeconds = extensionSeconds
         self.sleep = sleep
+        self.reason = reason
         self.eventID = eventID
         self.limit = limit
     }
@@ -83,6 +87,7 @@ public struct Request: Codable, Equatable, Sendable {
         case origin
         case extensionSeconds = "by_s"
         case sleep
+        case reason
         case eventID = "event_id"
         case limit
     }
@@ -209,12 +214,32 @@ public struct LastSessionSnapshot: Codable, Equatable, Sendable {
     public var endedAt: String
     public var reason: String
     public var slept: Bool?
+    public var id: String?
+    public var origin: String?
+    public var reasonCode: String?
+    public var sleep: String?
+    public var wokeAt: String?
 
-    public init(startedAt: String, endedAt: String, reason: String, slept: Bool? = nil) {
+    public init(
+        startedAt: String,
+        endedAt: String,
+        reason: String,
+        slept: Bool? = nil,
+        id: String? = nil,
+        origin: String? = nil,
+        reasonCode: String? = nil,
+        sleep: String? = nil,
+        wokeAt: String? = nil
+    ) {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.reason = reason
         self.slept = slept
+        self.id = id
+        self.origin = origin
+        self.reasonCode = reasonCode
+        self.sleep = sleep
+        self.wokeAt = wokeAt
     }
 
     enum CodingKeys: String, CodingKey {
@@ -222,6 +247,11 @@ public struct LastSessionSnapshot: Codable, Equatable, Sendable {
         case endedAt = "ended_at"
         case reason
         case slept
+        case id
+        case origin
+        case reasonCode = "reason_code"
+        case sleep
+        case wokeAt = "woke_at"
     }
 }
 
@@ -230,12 +260,32 @@ public struct SessionLogEntry: Codable, Equatable, Sendable {
     public var endedAt: String
     public var reason: String
     public var slept: Bool?
+    public var id: String?
+    public var origin: String?
+    public var reasonCode: String?
+    public var sleep: String?
+    public var wokeAt: String?
 
-    public init(startedAt: String, endedAt: String, reason: String, slept: Bool? = nil) {
+    public init(
+        startedAt: String,
+        endedAt: String,
+        reason: String,
+        slept: Bool? = nil,
+        id: String? = nil,
+        origin: String? = nil,
+        reasonCode: String? = nil,
+        sleep: String? = nil,
+        wokeAt: String? = nil
+    ) {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.reason = reason
         self.slept = slept
+        self.id = id
+        self.origin = origin
+        self.reasonCode = reasonCode
+        self.sleep = sleep
+        self.wokeAt = wokeAt
     }
 
     enum CodingKeys: String, CodingKey {
@@ -243,6 +293,23 @@ public struct SessionLogEntry: Codable, Equatable, Sendable {
         case endedAt = "ended_at"
         case reason
         case slept
+        case id
+        case origin
+        case reasonCode = "reason_code"
+        case sleep
+        case wokeAt = "woke_at"
+    }
+}
+
+public struct ProblemSnapshot: Codable, Equatable, Sendable {
+    public var code: String
+    public var message: String
+    public var hint: String
+
+    public init(code: String, message: String, hint: String) {
+        self.code = code
+        self.message = message
+        self.hint = hint
     }
 }
 
@@ -257,6 +324,7 @@ public struct StateSnapshot: Codable, Equatable, Sendable {
     public var projectedEnd: ProjectionSnapshot?
     public var sshSessions: [SSHSessionSnapshot]
     public var last: LastSessionSnapshot?
+    public var problem: ProblemSnapshot?
 
     public init(
         schemaVersion: Int = 1,
@@ -268,7 +336,8 @@ public struct StateSnapshot: Codable, Equatable, Sendable {
         thermal: String = "unknown",
         projectedEnd: ProjectionSnapshot? = nil,
         sshSessions: [SSHSessionSnapshot] = [],
-        last: LastSessionSnapshot? = nil
+        last: LastSessionSnapshot? = nil,
+        problem: ProblemSnapshot? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.daemon = daemon
@@ -280,6 +349,7 @@ public struct StateSnapshot: Codable, Equatable, Sendable {
         self.projectedEnd = projectedEnd
         self.sshSessions = sshSessions
         self.last = last
+        self.problem = problem
     }
 
     enum CodingKeys: String, CodingKey {
@@ -293,6 +363,7 @@ public struct StateSnapshot: Codable, Equatable, Sendable {
         case projectedEnd = "projected_end"
         case sshSessions = "ssh_sessions"
         case last
+        case problem
     }
 }
 
