@@ -52,6 +52,24 @@ flag_value() {
   esac
 }
 
+# Poll the ioreg text for the desired flag value. The daemon verifies the flag
+# through direct IORegistry reads before `off` returns, but the `ioreg` CLI
+# snapshot can lag behind, so a single immediate check is racy (step 5 failed
+# once with the flag still set right after `off` exited 0). Logs the raw line
+# on failure so the next failure is diagnosable.
+# Usage: wait_for_flag <Yes|No> <tries> <label>
+wait_for_flag() {
+  local want="$1" tries="$2" label="$3" got raw
+  for _ in $(seq 1 "$tries"); do
+    got="$(flag_value || true)"
+    if [ "$got" = "$want" ]; then return 0; fi
+    sleep 2
+  done
+  raw="$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -i 'SleepDisabled' | head -n 1 || true)"
+  log "flag never $want after $label (last parsed=[${got:-empty}] raw=[$raw])"
+  return 1
+}
+
 daemon_pid() {
   python3 -c 'import json; print(json.load(open("/var/db/roost/heartbeat"))["pid"])' \
     2>/dev/null \
@@ -231,7 +249,7 @@ log "step 5: on 2m, off"
 cli on 2m >"$E2E_TMP/on-2m.txt" 2>&1 || fail "second on failed"
 cli off >"$E2E_TMP/off.txt" 2>&1 || fail "off failed"
 cat "$E2E_TMP/off.txt" || true
-[ "$(flag_value || true)" = "No" ] || fail "flag is not No after off"
+wait_for_flag No 15 "off" || fail "flag is not No after off"
 cli log --json >"$E2E_TMP/log-off.json" || fail "log after off failed"
 python3 - "$E2E_TMP/log-off.json" <<'PY'
 import json, pathlib, sys
@@ -270,7 +288,7 @@ fi
 if sudo launchctl print system/com.bbugyi.roost-failsafe >/dev/null 2>&1; then
   fail "com.bbugyi.roost-failsafe is still loaded after uninstall"
 fi
-[ "$(flag_value || true)" = "No" ] || fail "flag is not No after uninstall"
+wait_for_flag No 15 "uninstall" || fail "flag is not No after uninstall"
 log "uninstall verified: no layout paths, both jobs unloaded, flag No"
 
 log "E2E PASS cli_mode=$([ "$USE_SUDO" = 1 ] && echo sudo || echo direct) flag_supported=$FLAG_OK failsafe_seconds=$FAILSAFE_SECS"
