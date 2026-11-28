@@ -274,6 +274,7 @@ struct ServerTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = MachineLayout(root: root)
         let harness = try Harness(startDate: startDate)
+        defer { harness.stop() }
         let runtime = DaemonRuntime(
             store: harness.store,
             layout: layout,
@@ -294,16 +295,20 @@ struct ServerTests {
                 .posixPermissions] as? NSNumber)?.intValue
         #expect(permissions == 0o666)
         let collector = EventCollector()
+        // The harness client's 10 s read timeout outlasts the 5 s runtime tick.
         DispatchQueue.global().async {
-            try? UnixSocketClient().stream(
+            try? harness.client.stream(
                 Request(operation: .subscribe), at: layout.socketURL.path
             ) { response in
                 collector.append(response)
                 return collector.all.count < 3
             }
         }
+        // Wait for the initial state event, so the manual ticks below cannot race
+        // ahead of the subscriber's connection.
+        #expect(poll { !collector.all.isEmpty })
         _ = try startSession(harness: harness)
-        for _ in 0..<3 { runtime.tick() }
+        for _ in 0..<2 { runtime.tick() }
         #expect(poll { collector.all.count >= 3 })
         #expect(collector.all.allSatisfy { $0.state.schemaVersion == 1 })
     }
