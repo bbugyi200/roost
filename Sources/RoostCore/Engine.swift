@@ -336,7 +336,7 @@ public enum Engine {
     /// True only when automatic end should request sleep. Unknown lid state fails safe.
     public static func shouldRequestSleep(policy: SleepPolicy, readings: Readings) -> Bool {
         switch policy {
-        case .auto: readings.lid == .closed && readings.deskMode == false
+        case .auto: readings.lid == .closed && readings.deskMode != true
         case .now: true
         case .never: false
         }

@@ -36,21 +36,26 @@ daemon dies, hangs, or the Mac restarts.
 These steps are idempotent under `/var/db/roost/lock`; the daemon and failsafe share
 them:
 
-1. Persist `ending` with its reason.
+1. Persist `ending` with its reason and sleep policy.
 2. Emit `ending` to subscribers and wait for an app ack (≤ 3 s, or ≤ 8 s once hooks
    exist; 1 s for critical-thermal or failsafe ends, which skip hooks).
-3. With no ack, post the `osascript` fallback via `launchctl asuser`.
-4. Wait about 1 s more so the banner lands before sleep.
-5. Run `pmset -a disablesleep 0` and verify `SleepDisabled = No` in the IORegistry.
-   Poll for up to 2 s, retrying 3 times.
-6. Call `IOPMSleepSystem` only if the lid is closed, desk mode is not active, and the
-   stop allows sleep. Watch for the will-sleep message and retry at 5, 15, and 30 s.
-7. Record the outcome (`sleep requested`, `sleep confirmed`, and the wake time on the
-   next wake).
-8. Delete the record.
+3. With no ack, post the `osascript` fallback and wait about 1 s more so the banner
+   lands before sleep.
+4. Run `pmset -a disablesleep 0` and verify `SleepDisabled = No` in the IORegistry.
+   Poll for up to 2 s, retrying the write three times. If clear fails, keep `ending`,
+   show the red problem state, and retry on later ticks; the failsafe retries too.
+5. From fresh readings, decide the sleep outcome. Automatic sleep requires a closed lid
+   and `deskMode != true`; the spike found no usable desk-mode signal, so `nil` is not
+   treated as active desk mode. An open or unknown lid never triggers forced sleep.
+   Append the log row, mark the record `ended` with the verified-clear state, and delete
+   it, all before releasing the lock.
+6. After the lock is released, request sleep only for the `requested` outcome. Watch for
+   the will-sleep message and retry at 5, 15, and 30 s while the lid remains closed. A
+   will-sleep message or changed `SleepWakeUUID` marks the row `confirmed`; the next
+   powered-on event adds `woke_at`. The one-shot failsafe makes only one sleep request.
 
-If the clear fails, keep the record, show the red problem state, and keep retrying.
-The failsafe keeps trying too.
+A record found as `ended` is deleted without another sleep request. This makes retries
+and crash recovery safe from duplicate sleep requests.
 
 ## Machine layout (written only by `roost install`)
 

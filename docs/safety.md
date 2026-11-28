@@ -10,7 +10,11 @@ It has three traps, and the design exists to neutralize them:
 2. **Persistent.** `powerd` re-applies the flag at every boot. A boot scrub is mandatory.
 3. **Clearing does not sleep a closed Mac.** The kernel only consults the flag on the
    lid-close transition. Every end path must clear the flag, verify it, and then call
-   `IOPMSleepSystem` explicitly when the lid is shut.
+   `IOPMSleepSystem` explicitly when the lid is shut. The hardware spike found no usable
+   desk-mode signal: `deskMode` is `nil`. Automatic sleep therefore treats `nil` as not
+   positively identified desk mode and sleeps when the lid is closed. Open or unknown
+   lid state still never triggers forced sleep. This avoids stranding a closed Mac awake
+   indefinitely awake when desk mode cannot be detected.
 
 ## Safety rules (non-negotiable in every phase)
 

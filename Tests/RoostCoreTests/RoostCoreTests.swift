@@ -374,7 +374,7 @@ struct RoostCoreTests {
         #expect(session.generation == 1)
     }
 
-    @Test func sleepPolicyRequiresKnownClosedLidAndKnownInactiveDeskMode() {
+    @Test func automaticSleepRequiresClosedLidAndNoPositiveDeskModeSignal() {
         #expect(
             Engine.shouldRequestSleep(
                 policy: .auto, readings: Readings(lid: .closed, deskMode: false)))
@@ -382,7 +382,7 @@ struct RoostCoreTests {
             !Engine.shouldRequestSleep(
                 policy: .auto, readings: Readings(lid: .closed, deskMode: true)))
         #expect(
-            !Engine.shouldRequestSleep(
+            Engine.shouldRequestSleep(
                 policy: .auto, readings: Readings(lid: .closed, deskMode: nil)))
         #expect(
             !Engine.shouldRequestSleep(

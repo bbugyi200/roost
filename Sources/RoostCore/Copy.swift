@@ -89,10 +89,20 @@ public enum Copy {
     public static func stopNotification(
         reason: StopReason, sleepRequested: Bool, sleepConfirmed: Bool
     ) -> (title: String, body: String) {
+        stopNotification(
+            reasonText: reason.description,
+            sleepRequested: sleepRequested,
+            sleepConfirmed: sleepConfirmed
+        )
+    }
+
+    public static func stopNotification(
+        reasonText: String, sleepRequested: Bool, sleepConfirmed: Bool
+    ) -> (title: String, body: String) {
         let ending =
             sleepConfirmed
             ? "The Mac slept." : (sleepRequested ? "Sleep was requested." : "Normal sleep is back.")
-        return ("Roost is off", "\(reason.description) \(ending)")
+        return ("Roost is off", "\(reasonText) \(ending)")
     }
 
     public static func warningNotification(_ warning: Engine.WarningKind, endsAt: Date) -> (

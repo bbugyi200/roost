@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add start/end transactions, startup recovery, failsafe decisions, and asynchronous
+  sleep retry tracking. Automatic sleep now treats an unavailable desk-mode signal as
+  inactive when the lid is confirmed closed.
 - Add RoostService adapter protocols, `MachineLayout`, `PolicyFile`, on-disk
   records, and the portable `FileStore` (atomic writes, flock, rotating session
   log). RoostTestSupport fakes conform, with flag/sleep/lock fault injection.

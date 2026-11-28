@@ -71,8 +71,11 @@ public final class FakeFlag: FlagBackend, @unchecked Sendable {
     private var visibleState: FlagState
     private var committedState: FlagState
     private var writes: [FlagState] = []
+    private var attempts: [FlagState] = []
     private var laggedReadsRemaining = 0
     public var writeError: FlagWriteError?
+    public var onWriteError: FlagWriteError?
+    public var offWriteError: FlagWriteError?
     public var lagReadsAfterWrite = 0
 
     public init(_ state: FlagState = .off) {
@@ -92,6 +95,12 @@ public final class FakeFlag: FlagBackend, @unchecked Sendable {
         return writes
     }
 
+    public var writeAttempts: [FlagState] {
+        lock.lock()
+        defer { lock.unlock() }
+        return attempts
+    }
+
     public func set(_ state: FlagState) {
         lock.lock()
         visibleState = state
@@ -103,11 +112,12 @@ public final class FakeFlag: FlagBackend, @unchecked Sendable {
 
     public func write(_ on: Bool) throws {
         lock.lock()
-        if let writeError {
-            lock.unlock()
-            throw writeError
-        }
         let newState: FlagState = on ? .on : .off
+        attempts.append(newState)
+        if let error = writeError ?? (on ? onWriteError : offWriteError) {
+            lock.unlock()
+            throw error
+        }
         writes.append(newState)
         committedState = newState
         if lagReadsAfterWrite > 0 {
@@ -216,6 +226,10 @@ public final class FakeStore: SessionStore, @unchecked Sendable {
     private var status: StatusLine?
     private var logRows: [LogRow] = []
     public var lockHeld = false
+    public var saveFailuresRemaining = 0
+    public var deleteFailuresRemaining = 0
+    public var appendLogFailuresRemaining = 0
+    public var onSaveRecord: (@Sendable (SessionRecord) -> Void)?
 
     public init() {}
 
@@ -241,13 +255,25 @@ public final class FakeStore: SessionStore, @unchecked Sendable {
 
     public func saveRecord(_ record: SessionRecord) throws {
         lock.lock()
+        if saveFailuresRemaining > 0 {
+            saveFailuresRemaining -= 1
+            lock.unlock()
+            throw StoreError.io("injected record write failure")
+        }
         currentRecord = record
         corruptPreserved = nil
+        let handler = onSaveRecord
         lock.unlock()
+        handler?(record)
     }
 
     public func deleteRecord() throws {
         lock.lock()
+        if deleteFailuresRemaining > 0 {
+            deleteFailuresRemaining -= 1
+            lock.unlock()
+            throw StoreError.io("injected record delete failure")
+        }
         currentRecord = nil
         corruptPreserved = nil
         lock.unlock()
@@ -295,6 +321,11 @@ public final class FakeStore: SessionStore, @unchecked Sendable {
 
     public func appendLog(_ row: LogRow) throws {
         lock.lock()
+        if appendLogFailuresRemaining > 0 {
+            appendLogFailuresRemaining -= 1
+            lock.unlock()
+            throw StoreError.io("injected log append failure")
+        }
         logRows.append(row)
         lock.unlock()
     }
@@ -401,10 +432,14 @@ public final class FakeServiceControl: ServiceControl, @unchecked Sendable {
         return kickstarts
     }
 
+    public var onKill: (@Sendable () -> Void)?
+
     public func killDaemon() {
         lock.lock()
         kills += 1
+        let handler = onKill
         lock.unlock()
+        handler?()
     }
 
     public func kickstartDaemon() {
@@ -481,5 +516,100 @@ public final class FakeLogger: ServiceLogger, @unchecked Sendable {
         lock.lock()
         values.append(Entry(level: level, message: message))
         lock.unlock()
+    }
+}
+
+public final class FakeTransactionDelay: TransactionDelay, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [TimeInterval] = []
+
+    public init() {}
+
+    public var waits: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return values
+    }
+
+    public func wait(for seconds: TimeInterval) {
+        lock.lock()
+        values.append(seconds)
+        lock.unlock()
+    }
+}
+
+public final class FakeAckWaiter: AckWaiter, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [(String, TimeInterval)] = []
+    public var acknowledges = false
+
+    public init(acknowledges: Bool = false) { self.acknowledges = acknowledges }
+
+    public var waits: [(String, TimeInterval)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return values
+    }
+
+    public func waitForAck(eventID: String, timeout: TimeInterval) -> Bool {
+        lock.lock()
+        values.append((eventID, timeout))
+        let result = acknowledges
+        lock.unlock()
+        return result
+    }
+}
+
+public final class FakeEndingEventSink: EndingEventSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [EndingEvent] = []
+
+    public init() {}
+
+    public var events: [EndingEvent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return values
+    }
+
+    public func emitEnding(_ event: EndingEvent) {
+        lock.lock()
+        values.append(event)
+        lock.unlock()
+    }
+}
+
+public final class FakeDaemonStatusProbe: DaemonStatusProbe, @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Bool
+    private var timeouts: [TimeInterval] = []
+
+    public init(responsive: Bool = false) { result = responsive }
+
+    public var responsive: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return result
+        }
+        set {
+            lock.lock()
+            result = newValue
+            lock.unlock()
+        }
+    }
+
+    public var probeTimeouts: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return timeouts
+    }
+
+    public func isResponsive(timeout: TimeInterval) -> Bool {
+        lock.lock()
+        timeouts.append(timeout)
+        let value = result
+        lock.unlock()
+        return value
     }
 }
