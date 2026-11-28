@@ -290,7 +290,7 @@ private func writeLine(_ request: Request, to fd: Int32) throws {
 
 private func readResponse(from fd: Int32, timeout: TimeInterval) throws -> Response {
     let micros = max(Int((timeout * 1_000_000).rounded()), 1)
-    var value = timeval(tv_sec: micros / 1_000_000, tv_usec: micros % 1_000_000)
+    var value = timeval(tv_sec: micros / 1_000_000, tv_usec: .init(micros % 1_000_000))
     guard
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &value, socklen_t(MemoryLayout<timeval>.size)) == 0
     else {
