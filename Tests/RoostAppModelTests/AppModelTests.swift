@@ -46,6 +46,25 @@ struct AppModelTests {
                 == true)
     }
 
+    @Test func successfulStartDismissesAndPersistsFirstRunCard() {
+        let snapshot = GalleryFixtures.panelStates.first { $0.0 == "on" }!.1.snapshot!
+        let (state, effects) = AppReducer.reduce(
+            state: AppState(snapshot: snapshot, firstRunDone: false),
+            input: .requestResult(Response(id: "start", state: snapshot)), env: env)
+        #expect(state.firstRunDone)
+        #expect(effects == [.persistFirstRunDone])
+    }
+
+    @Test func configurationErrorIsOneFooterLineAndKeepsDefaults() {
+        var state = AppState(configError: "invalid value")
+        state.config = Config()
+        let presentation = AppPresenter.panel(state)
+        #expect(presentation.footer.filter { $0.contains("Config could not be read") }.count == 1)
+        #expect(presentation.footer.last == Copy.App.configError("invalid value"))
+        #expect(state.config.defaultDuration == "2h")
+        #expect(state.config.defaultFloor == 20)
+    }
+
     @Test func reducerHandlesUserActionsAndRequestOrigins() {
         var state = AppState(
             connection: .connected, snapshot: StateSnapshot(battery: BatterySnapshot(percent: 80)),
@@ -188,7 +207,11 @@ struct AppModelTests {
             state: state, input: .disconnected(.notInstalled), env: env)
         #expect(installed.0.connection == .notInstalled)
         #expect(!installed.0.isProblem)
-        #expect(installed.1.isEmpty)
+        #expect(installed.1 == [.scheduleReconnect(after: 5)])
+        #expect(
+            AppReducer.reduce(
+                state: installed.0, input: .reconnect, env: env
+            ).1 == [.send(Request(id: "app-0", operation: .subscribe))])
 
         let connected = AppReducer.reduce(state: state, input: .connected, env: env)
         #expect(connected.0.connection == .connected)

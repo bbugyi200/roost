@@ -1,6 +1,7 @@
 import AppKit
 import RoostAppModel
 import RoostCore
+import RoostIPC
 import SwiftUI
 
 enum PanelMetrics {
@@ -16,7 +17,9 @@ enum PanelMetrics {
 public struct PanelView: View {
     public var presentation: PanelPresentation
     public var customDurationText: String
+    public var recentSessions: [SessionLogEntry]
     public var usesSolidBackground: Bool
+    public var symbolBounceToken: Int
     public var onAction: (AppUserAction) -> Void
     public var onOpenConfig: () -> Void
     public var onAbout: () -> Void
@@ -24,13 +27,16 @@ public struct PanelView: View {
 
     public init(
         presentation: PanelPresentation, customDurationText: String = "",
-        usesSolidBackground: Bool = false, onAction: @escaping (AppUserAction) -> Void = { _ in },
+        recentSessions: [SessionLogEntry] = [], usesSolidBackground: Bool = false,
+        symbolBounceToken: Int = 0, onAction: @escaping (AppUserAction) -> Void = { _ in },
         onOpenConfig: @escaping () -> Void = {}, onAbout: @escaping () -> Void = {},
         onQuit: @escaping () -> Void = {}
     ) {
         self.presentation = presentation
         self.customDurationText = customDurationText
+        self.recentSessions = recentSessions
         self.usesSolidBackground = usesSolidBackground
+        self.symbolBounceToken = symbolBounceToken
         self.onAction = onAction
         self.onOpenConfig = onOpenConfig
         self.onAbout = onAbout
@@ -81,7 +87,10 @@ public struct PanelView: View {
 
     private var header: some View {
         PanelHeader(
-            title: chromeTitle, tint: headerTint, more: moreMenu,
+            title: chromeTitle, tint: headerTint,
+            symbol: presentation.kind == .on || presentation.kind == .endingSoon
+                ? "bird.fill" : "bird",
+            bounceToken: symbolBounceToken, more: moreMenu,
             voiceOver: presentation.voiceOverLabel)
     }
 
@@ -107,7 +116,17 @@ public struct PanelView: View {
             MoreGlyph()
         } else {
             Menu {
-                Button(Copy.App.recentSessions) { onAction(.fetchRecentSessions) }
+                Menu(Copy.App.recentSessions) {
+                    Button(Copy.App.recentSessions) { onAction(.fetchRecentSessions) }
+                    Divider()
+                    if recentSessions.isEmpty {
+                        Text(Copy.App.noRecentSessions)
+                    } else {
+                        ForEach(Array(recentSessions.enumerated()), id: \.offset) { _, entry in
+                            Text(Self.recentSessionSummary(entry))
+                        }
+                    }
+                }
                 Button(Copy.App.openConfig, action: onOpenConfig)
                 Button(Copy.App.about, action: onAbout)
                 if presentation.quitVisible {
@@ -120,6 +139,18 @@ public struct PanelView: View {
             .menuStyle(.borderlessButton)
             .accessibilityLabel(Copy.App.more)
         }
+    }
+
+    private static func recentSessionSummary(_ entry: SessionLogEntry) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .current
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        let start =
+            ISO8601DateFormatter().date(from: entry.startedAt).map(formatter.string)
+            ?? entry.startedAt
+        return "\(start) · \(entry.reason)"
     }
 
     @ViewBuilder private var panelBackground: some View {
@@ -250,6 +281,9 @@ struct FirstRunPanel<Header: View>: View {
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
                 }
+                Button(Copy.App.dismissFirstRun) { onAction(.dismissFirstRun) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -388,13 +422,19 @@ struct OffStateControls: View {
 }
 
 struct PanelHeader<More: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var title: String
     var tint: Color?
+    var symbol: String
+    var bounceToken: Int
     var more: More
     var voiceOver: String
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
+            Image(systemName: symbol)
+                .symbolEffect(.bounce, value: reduceMotion ? 0 : bounceToken)
+                .accessibilityHidden(true)
             if let tint {
                 Circle()
                     .fill(tint)

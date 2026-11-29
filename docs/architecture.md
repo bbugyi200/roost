@@ -174,8 +174,15 @@ The portable `RoostAppModel` target depends only on Foundation-backed
 `RoostCore` and `RoostIPC`. Its pure reducer turns subscribe responses, user and
 notification actions, authorization changes, and timer inputs into effects for
 socket requests, notification posts, acknowledgements, reconnects, and the
-lid-close sound. Status-item and panel presenters return fully formatted values;
-the macOS `RoostApp` target owns AppKit, SwiftUI, and notification delivery.
+lid-close sound. Status-item and panel presenters return fully formatted values.
+The macOS `RoostApp` target owns the accessory application, status item, and lazy
+transient popover. A background socket stream feeds the reducer on the main actor;
+short requests use separate connections. Reconnects back off from 0.5 seconds to
+5 seconds, including while the daemon socket is absent, and the panel only ticks
+once per second while open during a session. A minute-boundary refresh keeps the
+closed panel's status-item countdown current. Closing the popover releases its
+hosting controller. First-run dismissal and the first successful session persist
+in `UserDefaults`; quitting is blocked while a session is active or ending.
 `Roost --render-gallery` draws those presenters through the same SwiftUI panel
 and `StatusItemArt` images used by the live app, writing `docs/gallery`.
 Notification IDs deduplicate per session and warning kind. The app acknowledges

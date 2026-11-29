@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the live menu-bar app shell: accessory lifecycle and single-instance handling,
+  a status item and lazy popover, the live subscribe connection with reconnect backoff,
+  recent-session and configuration menu actions, keyboard shortcuts, first-run
+  persistence, and bounded UI refresh timers.
 - Add the SwiftUI popover panel, composed status-item art, `Roost --render-gallery`,
   `just gallery`, a macOS CI gallery smoke step, and the committed `docs/gallery`
   snapshots for every panel and status-item state in light and dark.

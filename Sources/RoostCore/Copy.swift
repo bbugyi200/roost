@@ -240,6 +240,11 @@ public enum Copy {
         public static let firstRunBody =
             "Pick how long, close the lid, and it goes to sleep on its own when time is up or the battery gets low. Keep it on a desk, not in a bag."
         public static let allowNotifications = "Allow notifications"
+        public static let dismissFirstRun = "Not now"
+        public static let noRecentSessions = "No recent sessions"
+        public static func configError(_ details: String) -> String {
+            "Config could not be read (\(details)); built-in defaults are in use."
+        }
         public static let extendThirty = "+30 min"
         public static let extendSixty = "+1 hour"
         public static let stop = "Stop"

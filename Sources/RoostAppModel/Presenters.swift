@@ -255,6 +255,9 @@ public enum AppPresenter {
             primaryEnabled = state.canStart
             footer = [Copy.App.startFooter]
         }
+        if let configError = state.configError {
+            footer.append(Copy.App.configError(configError))
+        }
         let voiceOver = statusItem(state).voiceOverLabel
         return PanelPresentation(
             kind: kind, title: title, subtitle: subtitle,

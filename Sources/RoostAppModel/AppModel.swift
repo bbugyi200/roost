@@ -333,6 +333,7 @@ public enum AppReducer {
             state.unreachableSince = nil
             state.reconnectAttempt = 0
             state.snapshot = response.state
+            if response.state.active { markFirstRunDone(state: &state, effects: &effects) }
             if let event = response.event {
                 reduceEvent(event, state: &state, effects: &effects)
             }
@@ -342,6 +343,7 @@ public enum AppReducer {
             case .notInstalled:
                 state.connection = .notInstalled
                 state.unreachableSince = nil
+                effects.append(.scheduleReconnect(after: 5))
             case .unreachable:
                 state.connection = .unreachable
                 state.unreachableSince = state.unreachableSince ?? env.now
@@ -351,7 +353,6 @@ public enum AppReducer {
             }
 
         case .reconnect:
-            guard state.connection != .notInstalled else { break }
             effects.append(.send(Request(id: nextRequestID(&state), operation: .subscribe)))
 
         case .tick:
@@ -404,6 +405,7 @@ public enum AppReducer {
 
         case .requestResult(let response):
             state.snapshot = response.state
+            if response.state.active { markFirstRunDone(state: &state, effects: &effects) }
             if let error = response.error {
                 state.snapshot?.problem = ProblemSnapshot(
                     code: error.code.rawValue, message: error.message, hint: error.hint)
@@ -539,6 +541,12 @@ public enum AppReducer {
     private static func nextRequestID(_ state: inout AppState) -> String {
         defer { state.requestSequence &+= 1 }
         return "app-\(state.requestSequence)"
+    }
+
+    private static func markFirstRunDone(state: inout AppState, effects: inout [AppEffect]) {
+        guard !state.firstRunDone else { return }
+        state.firstRunDone = true
+        effects.append(.persistFirstRunDone)
     }
 }
 

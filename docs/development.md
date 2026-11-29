@@ -65,6 +65,26 @@ just remote-build mac
 ssh mac zsh -lc 'cd ~/.cache/roost/src/<sha> && .build/release/roostd probe --json'
 ```
 
+## Menu-bar shell dev loop
+
+Use a temporary socket and `roost-fakedaemon --scenario session-cycle`; never point a
+development app at the real daemon socket. Launch the staged `Roost.app` in the Mac's
+GUI session with `open -n --env ROOST_SOCKET=<socket> <staged>/Roost.app`. The fake
+streams state, start, warning, lid, ending, and end events every five seconds. Stop the
+fake for more than ten seconds, then restart it on the same socket to check the problem
+badge, reconnect backoff, and recovery. Inspect the app log with:
+
+```sh
+log show --last 3m --style compact \
+  --predicate 'subsystem == "com.bbugyi.roost" && category == "app"'
+```
+
+The app logs each received event and request, connection changes, and entry into or exit
+from the problem state. The first-run card is available on first launch; its dismissal
+and the first successful session are kept in `UserDefaults`. The panel hosting controller
+is released when the transient popover closes. Quit after the fake reports an off state;
+while its snapshot says a session is active or ending, the app ignores Quit.
+
 ## Bundling
 
 `packaging/Info.plist.in` is the bundle template (`com.bbugyi.roost`,

@@ -96,7 +96,7 @@ $ roost off                      # over SSH with the lid closed
   - **First-run card.** "Roost keeps this Mac awake with the lid closed, for a while.
     Pick how long, close the lid, and it goes to sleep on its own when time is up or the
     battery gets low. Keep it on a desk, not in a bag." It has an **Allow
-    notifications** button.
+    notifications** button and a **Not now** dismissal action.
   - **Keyboard.** Return starts, Esc closes, ⌘. stops.
 
 - **Notifications.** `UNUserNotificationCenter` with roost's own icon. All copy lives in
@@ -124,6 +124,8 @@ mockups above.
 
 Deliberate deviations from the ASCII mockups:
 
+- The panel header includes a small bird glyph. In live mode it bounces on presenter
+  state changes because the status-item image cannot animate reliably in the menu bar.
 - Gallery PNGs use a solid popover-like background. SwiftUI materials do not
   render offscreen; the live panel uses the real menu-bar popover material.
 - Gallery mode draws the `⋯` control, Stop menu, and custom-duration field as
