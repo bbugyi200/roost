@@ -118,4 +118,20 @@ $ roost off                      # over SSH with the lid closed
 - **Accessibility.** Every control has a VoiceOver label that includes state and expiry.
   Countdowns use monospaced digits. Contrast holds in Increase Contrast mode.
 
+The committed snapshots live in [`docs/gallery`](gallery/README.md), rendered at
+2× by `Roost --render-gallery` (`just gallery`). Compare those PNGs with the
+mockups above.
+
+Deliberate deviations from the ASCII mockups:
+
+- Gallery PNGs use a solid popover-like background. SwiftUI materials do not
+  render offscreen; the live panel uses the real menu-bar popover material.
+- Gallery mode draws the `⋯` control, Stop menu, and custom-duration field as
+  static chrome. SwiftUI `Menu` and `TextField` render as missing-symbol
+  placeholders offscreen; live mode uses the real controls.
+- The first-run card sits above the off-state duration and floor chips, matching
+  the presenter rather than a separate mockup.
+- The on-state fixture has the lid closed, so the Power line reads
+  "On battery · Lid closed".
+
 Every UI phase snapshot-tests against this file.

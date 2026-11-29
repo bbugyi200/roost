@@ -216,6 +216,9 @@ public enum Copy {
 
     public enum App {
         public static let title = "Roost"
+        public static let more = "More"
+        public static let lastLabel = "Last"
+        public static let customPlaceholder = "45m, 2h30m, until 18:00"
         public static let durationThirty = "30m"
         public static let durationHour = "1h"
         public static let durationTwoHours = "2h"

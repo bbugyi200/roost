@@ -79,6 +79,15 @@ cert:
 icon:
     swift scripts/make-icon.swift
 
+# Render panel and status-item gallery PNGs (macOS).
+gallery dir="docs/gallery":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    swift build --product RoostApp
+    bin="$(swift build --show-bin-path)"
+    mkdir -p "{{ dir }}"
+    "$bin/RoostApp" --render-gallery "{{ dir }}"
+
 # Stage this revision on HOST and build it in release mode there.
 remote-build host:
     scripts/remote.sh build {{ host }}

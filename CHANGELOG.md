@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the SwiftUI popover panel, composed status-item art, `Roost --render-gallery`,
+  `just gallery`, a macOS CI gallery smoke step, and the committed `docs/gallery`
+  snapshots for every panel and status-item state in light and dark.
 - Extend `roost install` and `roost uninstall` with the app half: the atomic
   `/Applications/Roost.app` replace (`replace_bundle`), the owner's
   `gui/<uid>` LaunchAgent (`com.bbugyi.roost`, `RunAtLoad`,

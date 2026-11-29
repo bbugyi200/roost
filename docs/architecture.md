@@ -176,6 +176,8 @@ notification actions, authorization changes, and timer inputs into effects for
 socket requests, notification posts, acknowledgements, reconnects, and the
 lid-close sound. Status-item and panel presenters return fully formatted values;
 the macOS `RoostApp` target owns AppKit, SwiftUI, and notification delivery.
+`Roost --render-gallery` draws those presenters through the same SwiftUI panel
+and `StatusItemArt` images used by the live app, writing `docs/gallery`.
 Notification IDs deduplicate per session and warning kind. The app acknowledges
 `started`, `warning`, and `ending` only after the notification center accepts the
 post and authorization is `authorized` or `provisional`, leaving the daemon's

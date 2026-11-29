@@ -110,6 +110,19 @@ with CoreGraphics/AppKit — twilight-indigo squircle, original bird silhouette
 on a closed-laptop bar, amber `#FFC777` pilot light, no SF Symbols — and builds
 `packaging/AppIcon.icns` plus `docs/gallery/app-icon.png` (1024 px).
 
+## Gallery
+
+`Roost --render-gallery DIR` is handled before any visible UI or notification
+use, then exits. It initializes a prohibited `NSApplication` only so
+offscreen `ImageRenderer` / `NSHostingView` drawing can run. It renders every `GalleryFixtures` panel state in
+light and dark and every status-item state on light and dark menu-bar strips,
+at 2×, plus `README.md`. Materials do not render offscreen, so gallery mode
+uses a solid popover-like background; live mode uses the real material.
+`just gallery` (macOS) writes into `docs/gallery` by default and preserves
+`app-icon.png` from `just icon`. The macOS CI job renders into `$RUNNER_TEMP`,
+asserts each expected file is a non-empty PNG, and uploads the directory as
+the `roost-gallery` artifact. This is a smoke test, not a pixel diff.
+
 ## End-to-end job
 
 `.github/workflows/e2e.yml` runs `scripts/e2e.sh` (bash 3.2) on a `macos-26`
