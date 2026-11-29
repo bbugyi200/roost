@@ -57,6 +57,8 @@ out when loaded and the app or plist changed, then bootstrapped into
 `gui/<uid>` with `kickstart -k`; when no `gui/<uid>` domain exists, the plan
 says `agent loads at next login` instead. With a root owner the app half is
 skipped entirely and the plan says `app skipped · owner is root`.
+When the installed policy names a different previous owner, install and uninstall
+boot out that owner's agent and remove its LaunchAgent plist.
 
 Non-root `--dry-run` (or a TTY) prints the plan and the exact sudo command,
 which always includes `--yes --expect-plan HASH --from DIR --owner UID`.

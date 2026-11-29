@@ -85,6 +85,8 @@ non-root owner, the atomic `/Applications/Roost.app` replace and the owner's
 `gui/<uid>` LaunchAgent; a root owner skips the app half. Uninstall ends any
 session, boots out the agent, removes the app and its plist, and verifies the
 flag clear before it boots out the failsafe job.
+When an installed policy names a different previous owner, install and uninstall
+also boot out that owner's agent and remove its LaunchAgent plist.
 
 ## Adapter protocols
 

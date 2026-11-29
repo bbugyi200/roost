@@ -120,6 +120,161 @@ struct InstallTests {
         try assertGolden("install-owner-change", result.stdout)
         #expect(result.stdout.contains("501"))
         #expect(result.stdout.contains("502"))
+
+        let changes = try #require(
+            jsonObject(
+                run(["install", "--dry-run", "--owner", "502", "-j"], env: env)
+                    .stdout)["changes"] as? [[String: Any]])
+        #expect(
+            changes.contains {
+                ($0["action"] as? String) == "bootout"
+                    && ($0["label"] as? String) == MachineLayout.appLabel
+                    && ($0["domain"] as? String) == "gui/501"
+            })
+        #expect(
+            changes.contains {
+                ($0["action"] as? String) == "remove"
+                    && ($0["path"] as? String)
+                        == "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+            })
+        let layout = MachineLayout.production
+        let policy = PolicyFile(policy: env.config.policy, ownerUID: 502)
+        let desired = try InstallPlanner.desiredFiles(
+            layout: layout,
+            binaries: InstallBinaries(roost: roostV1, roostd: roostdV1),
+            policy: policy)
+        let appFiles = InstallPlanner.desiredAppFiles(
+            layout: layout, appFiles: FakeInstallPayload.sampleAppFiles())
+        var observed = Installer.observe(
+            layout: layout, fileSystem: env.fileSystem, kind: .install)
+        for file in appFiles {
+            observed[file.path] = env.fileSystem.observe(file.path)
+        }
+        let targetPlistPath = layout.agentPlistPath(homeDirectory: "/Users/other")
+        let targetPlist = InstallPlanner.desiredAgentPlist(
+            layout: layout, plistPath: targetPlistPath, ownerUID: 502, ownerGID: 20,
+            executablePath: layout.appExecutablePath)
+        observed[targetPlistPath] = env.fileSystem.observe(targetPlistPath)
+        let app = InstallAppContext(
+            appFiles: appFiles,
+            agentPlist: targetPlist,
+            agentPlistObserved: observed[targetPlistPath],
+            agentLoaded: false,
+            guiAvailable: true)
+        let oldPlistPath = layout.agentPlistPath(homeDirectory: "/Users/bbugyi")
+        let staleAgent = InstallStaleAgentContext(
+            uid: 501,
+            domain: MachineLayout.guiDomain(uid: 501),
+            plistPath: oldPlistPath,
+            loaded: true,
+            observed: env.fileSystem.observe(oldPlistPath))
+        observed[oldPlistPath] = staleAgent.observed
+        let loaded = Set(
+            InstallPlanner.jobs(layout: layout).filter {
+                env.launchctl.isLoaded($0.label, domain: nil)
+            }.map(\.label))
+        let planWithStaleAgent = InstallPlanner.plan(
+            kind: .install, desired: desired, observed: observed, loaded: loaded,
+            layout: layout, ownerUID: 502, policy: policy, fromDirectory: "/from", app: app,
+            staleAgent: staleAgent)
+        let planWithoutStaleAgent = InstallPlanner.plan(
+            kind: .install, desired: desired, observed: observed, loaded: loaded,
+            layout: layout, ownerUID: 502, policy: policy, fromDirectory: "/from", app: app)
+        #expect(planWithStaleAgent.hash != planWithoutStaleAgent.hash)
+    }
+
+    @Test func ownerChangeToRootRetiresPreviousAgent() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        let result = run(
+            ["install", "--dry-run", "--owner", "0", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("install-owner-change-to-root", result.stdout)
+        #expect(result.stdout.contains("bootout   com.bbugyi.roost  gui/501"))
+        #expect(
+            result.stdout.contains(
+                "remove    /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"))
+        #expect(result.stdout.contains("app skipped · owner is root"))
+    }
+
+    @Test func installOwnerChangeApplyRemovesPreviousAgentBeforeLoadingNewOwner() {
+        let env = makeEnv()
+        env.host.euid = 0
+        env.host.sudoUID = 502
+        env.host.users["502"] = 502
+        env.host.homes[502] = "/Users/other"
+        env.host.groups[502] = 20
+        env.session.snapshot = StateSnapshot(
+            daemon: DaemonInfo(version: RoostCLI.version, reachable: true))
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        let result = run(
+            ["install", "--yes", "--owner", "502", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        #expect(
+            !env.fileSystem.observe(
+                "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+            ).exists)
+        #expect(
+            !env.launchctl.loadedAgents.contains("gui/501/\(MachineLayout.appLabel)"))
+        #expect(
+            env.launchctl.loadedAgents.contains("gui/502/\(MachineLayout.appLabel)"))
+        #expect(env.launchctl.log.first == "bootout \(MachineLayout.appLabel) gui/501")
+    }
+
+    @Test func ownerChangeWithUnresolvedPreviousHomeHasNoStaleActions() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        env.host.users["502"] = 502
+        env.host.homes[502] = "/Users/other"
+        env.host.groups[502] = 20
+        env.host.homes[501] = nil
+        let result = run(["install", "--dry-run", "--owner", "502", "-j"], env: env)
+        let changes = try #require(jsonObject(result.stdout)["changes"] as? [[String: Any]])
+        #expect(
+            !changes.contains {
+                ($0["action"] as? String) == "bootout"
+                    && ($0["domain"] as? String) == "gui/501"
+            })
+        #expect(
+            !changes.contains {
+                ($0["action"] as? String) == "remove"
+                    && (($0["path"] as? String)?.contains("/Users/bbugyi/Library/LaunchAgents")
+                        == true)
+            })
+    }
+
+    @Test func sameOwnerKeepsPlanHashUnchanged() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        let implicit = try #require(
+            jsonObject(run(["install", "--dry-run", "-j"], env: env).stdout)["plan_hash"]
+                as? String)
+        let explicit = try #require(
+            jsonObject(
+                run(["install", "--dry-run", "--owner", "501", "-j"], env: env)
+                    .stdout)["plan_hash"] as? String)
+        #expect(implicit == explicit)
+    }
+
+    @Test func uninstallOwnerChangeRetiresBothAgents() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        env.host.users["502"] = 502
+        env.host.homes[502] = "/Users/other"
+        env.host.groups[502] = 20
+        seedApp(env, home: "/Users/other", uid: 502)
+        env.launchctl.loadedAgents.insert("gui/502/\(MachineLayout.appLabel)")
+        let result = run(
+            ["uninstall", "--dry-run", "--owner", "502", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("uninstall-owner-change", result.stdout)
+        #expect(result.stdout.contains("gui/501"))
+        #expect(result.stdout.contains("gui/502"))
     }
 
     @Test func installRefusesWhileSessionIsActive() {

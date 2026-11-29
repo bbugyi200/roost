@@ -147,6 +147,9 @@ public struct InstallPlan: Equatable, Sendable {
     /// The owner's `gui/<uid>` domain for the LaunchAgent, when planned.
     public var agentDomain: String?
     public var agentPlistPath: String?
+    /// The previous owner's agent, when an installed policy points at a stale owner.
+    public var previousAgentDomain: String?
+    public var previousAgentPlistPath: String?
     public var appPath: String?
     /// True when the agent needs (re)loading but no `gui/<uid>` domain exists:
     /// launchd loads it at the next login instead.
@@ -194,6 +197,15 @@ public struct InstallAppContext: Equatable, Sendable {
     public static var skippedApp: InstallAppContext {
         InstallAppContext(skipped: true)
     }
+}
+
+/// Observed LaunchAgent state for the owner stored in the existing policy.
+struct InstallStaleAgentContext: Equatable, Sendable {
+    var uid: UInt32
+    var domain: String
+    var plistPath: String
+    var loaded: Bool
+    var observed: ObservedFile
 }
 
 enum InstallPlanner {
@@ -289,7 +301,8 @@ enum InstallPlanner {
         ownerUID: UInt32,
         policy: PolicyFile,
         fromDirectory: String,
-        app: InstallAppContext = .skippedApp
+        app: InstallAppContext = .skippedApp,
+        staleAgent: InstallStaleAgentContext? = nil
     ) -> InstallPlan {
         let jobs = jobs(layout: layout)
         let files: [DesiredFile]
@@ -312,6 +325,7 @@ enum InstallPlanner {
                 layout: layout,
                 ownerUID: ownerUID,
                 app: app,
+                staleAgent: staleAgent,
                 replace: replace,
                 plistWrite: plistWrite)
         case .uninstall:
@@ -322,7 +336,8 @@ enum InstallPlanner {
                 jobs: jobs,
                 layout: layout,
                 ownerUID: ownerUID,
-                app: app)
+                app: app,
+                staleAgent: staleAgent)
         }
         let observedPolicy: PolicyFile? = observed[layout.policyURL.path].flatMap { file in
             guard file.exists, let data = file.contents else { return nil }
@@ -345,6 +360,8 @@ enum InstallPlanner {
             appSkipped: app.skipped,
             agentDomain: agentDomain,
             agentPlistPath: app.agentPlist?.path,
+            previousAgentDomain: staleAgent?.domain,
+            previousAgentPlistPath: staleAgent?.plistPath,
             appPath: app.skipped ? nil : layout.appURL.path,
             agentNextLogin: agentNextLogin
         )
@@ -378,6 +395,7 @@ enum InstallPlanner {
         layout: MachineLayout,
         ownerUID: UInt32,
         app: InstallAppContext,
+        staleAgent: InstallStaleAgentContext?,
         replace: Bool,
         plistWrite: Bool
     ) -> [InstallAction] {
@@ -399,6 +417,14 @@ enum InstallPlanner {
         }
         if agentChanged, app.agentLoaded {
             actions.append(.bootout(MachineLayout.appLabel, domain: domain))
+        }
+        if let staleAgent, staleAgent.loaded {
+            actions.append(.bootout(MachineLayout.appLabel, domain: staleAgent.domain))
+        }
+        if let staleAgent,
+            (observed[staleAgent.plistPath] ?? staleAgent.observed).exists
+        {
+            actions.append(.remove(staleAgent.plistPath))
         }
         for file in writes {
             actions.append(.write(file.path))
@@ -433,10 +459,14 @@ enum InstallPlanner {
         jobs: [InstallJob],
         layout: MachineLayout,
         ownerUID: UInt32,
-        app: InstallAppContext
+        app: InstallAppContext,
+        staleAgent: InstallStaleAgentContext?
     ) -> [InstallAction] {
         var actions: [InstallAction] = []
         let domain = MachineLayout.guiDomain(uid: ownerUID)
+        if let staleAgent, staleAgent.loaded {
+            actions.append(.bootout(MachineLayout.appLabel, domain: staleAgent.domain))
+        }
         if !app.skipped {
             if app.agentLoaded {
                 actions.append(.bootout(MachineLayout.appLabel, domain: domain))
@@ -447,6 +477,11 @@ enum InstallPlanner {
             if app.appInstalled {
                 actions.append(.remove(layout.appURL.path))
             }
+        }
+        if let staleAgent,
+            (observed[staleAgent.plistPath] ?? staleAgent.observed).exists
+        {
+            actions.append(.remove(staleAgent.plistPath))
         }
         for job in jobs where loaded.contains(job.label) {
             actions.append(.bootout(job.label))

@@ -1,0 +1,9 @@
+ ✓ roost install plan · 49d47515993b4a03ca178ca5f2748c417f2d8dd8446d8ffb19b41f7ebdec3100
+   bootout   com.bbugyi.roost  gui/501
+   remove    /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist
+   write     /Library/Application Support/Roost/policy.json  0644 root:wheel
+            max_duration  8h
+            min_floor  10%
+            owner_uid  501 → 0
+app skipped · owner is root
+   → sudo /from/roost install --yes --expect-plan 49d47515993b4a03ca178ca5f2748c417f2d8dd8446d8ffb19b41f7ebdec3100 --from /from --owner 0

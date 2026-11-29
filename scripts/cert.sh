@@ -8,8 +8,9 @@
 # The keychain password lives in
 # ~/Library/Application Support/Roost/signing/keychain.pass (0600, dir 0700)
 # and is never printed or traced. Adds no trust settings and never changes
-# the keychain search list. bundle.sh passes --keychain and the identity SHA-1
-# to codesign.
+# the keychain search list. bundle.sh temporarily prepends the dedicated
+# keychain to the user's search list while codesign resolves the identity SHA-1,
+# then a trap restores the list. cert.sh itself never touches the search list.
 #
 # Overrides for tests: ROOST_SIGNING_KEYCHAIN, ROOST_SIGNING_PASSWORD_FILE.
 # Scope: never run on Bryan's Mac outside the mac phase, which runs it only

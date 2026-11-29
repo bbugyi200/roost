@@ -393,6 +393,9 @@ public enum AppReducer {
 
         case .authorizationChanged(let authorization):
             state.authorization = authorization
+            if authorization.allowsDelivery {
+                markFirstRunDone(state: &state, effects: &effects)
+            }
 
         case .notificationPosted(let identifier, let success):
             state.pendingNotificationIDs.remove(identifier)

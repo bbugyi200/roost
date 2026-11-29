@@ -1,0 +1,16 @@
+ ✓ roost uninstall plan · 7cf2a58a0965a77e3ce09918a6f73e23dca043f8a7a5a6dd68b4427da9d011eb
+   bootout   com.bbugyi.roost  gui/501
+   bootout   com.bbugyi.roost  gui/502
+   remove    /Users/other/Library/LaunchAgents/com.bbugyi.roost.plist
+   remove    /Applications/Roost.app
+   remove    /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist
+   bootout   com.bbugyi.roostd
+   bootout   com.bbugyi.roost-failsafe
+   remove    /usr/local/bin/roost
+   remove    /usr/local/libexec/roost/roostd
+   remove    /Library/LaunchDaemons/com.bbugyi.roostd.plist
+   remove    /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist
+   remove    /Library/Application Support/Roost/policy.json
+   remove    /usr/local/libexec/roost
+   remove    /Library/Application Support/Roost
+   → sudo /from/roost uninstall --yes --expect-plan 7cf2a58a0965a77e3ce09918a6f73e23dca043f8a7a5a6dd68b4427da9d011eb --from /from --owner 502

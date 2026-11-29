@@ -32,6 +32,7 @@ enum Installer {
     ) throws -> CLIResult {
         let env = context.install
         let ownerUID = try resolveOwner(request: request, env: env)
+        let staleAgent = staleAgentContext(ownerUID: ownerUID, layout: env.layout, env: env)
         let fromDirectory = request.from ?? env.host.executableDirectory
         let ownerConfig = loadOwnerConfig(uid: ownerUID, context: context, host: env.host)
         let policy = PolicyFile(policy: ownerConfig.policy, ownerUID: ownerUID)
@@ -54,6 +55,9 @@ enum Installer {
             env: env)
         var observed = observe(layout: env.layout, fileSystem: env.fileSystem, kind: request.kind)
         completeAppContext(app: &app, observed: &observed, layout: env.layout, env: env)
+        if let staleAgent {
+            observed[staleAgent.plistPath] = staleAgent.observed
+        }
         let desired: [DesiredFile]
         if request.kind == .install {
             guard let binaries else {
@@ -78,7 +82,8 @@ enum Installer {
             ownerUID: ownerUID,
             policy: policy,
             fromDirectory: fromDirectory,
-            app: app
+            app: app,
+            staleAgent: staleAgent
         )
         if let expected = request.expectPlan, expected != plan.hash {
             throw InstallFailure.hashMismatch(expected: expected, actual: plan.hash)
@@ -144,13 +149,38 @@ enum Installer {
         // Uninstall reads the owner back from the installed policy when no
         // --owner is given, so re-running without flags targets the same user.
         if request.kind == .uninstall,
-            let observed = env.fileSystem.observe(env.layout.policyURL.path).contents,
-            let stored = try? JSONDecoder().decode(PolicyFile.self, from: observed),
-            let owner = stored.ownerUID
+            let owner = storedPolicy(env: env)?.ownerUID
         {
             return owner
         }
         return try resolveOwner(nil, host: env.host)
+    }
+
+    private static func storedPolicy(env: InstallEnvironment) -> PolicyFile? {
+        guard let observed = env.fileSystem.observe(env.layout.policyURL.path).contents else {
+            return nil
+        }
+        return try? JSONDecoder().decode(PolicyFile.self, from: observed)
+    }
+
+    private static func staleAgentContext(
+        ownerUID: UInt32, layout: MachineLayout, env: InstallEnvironment
+    ) -> InstallStaleAgentContext? {
+        guard let uid = storedPolicy(env: env)?.ownerUID,
+            uid != MachineLayout.rootUID,
+            uid != ownerUID,
+            let home = env.host.homeDirectory(forUID: uid)
+        else {
+            return nil
+        }
+        let domain = MachineLayout.guiDomain(uid: uid)
+        let plistPath = layout.agentPlistPath(homeDirectory: home)
+        return InstallStaleAgentContext(
+            uid: uid,
+            domain: domain,
+            plistPath: plistPath,
+            loaded: env.launchctl.isLoaded(MachineLayout.appLabel, domain: domain),
+            observed: env.fileSystem.observe(plistPath))
     }
 
     private static func buildAppContext(
@@ -332,6 +362,16 @@ enum Installer {
     }
 
     static func verify(plan: InstallPlan, env: InstallEnvironment) throws {
+        if let domain = plan.previousAgentDomain,
+            env.launchctl.isLoaded(MachineLayout.appLabel, domain: domain)
+        {
+            throw InstallFailure.verifyFailed("\(domain)/\(MachineLayout.appLabel) is loaded")
+        }
+        if let plist = plan.previousAgentPlistPath,
+            env.fileSystem.observe(plist).exists
+        {
+            throw InstallFailure.verifyFailed("\(plist) still exists")
+        }
         switch plan.kind {
         case .install:
             for file in plan.files {

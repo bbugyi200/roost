@@ -133,6 +133,8 @@ Deliberate deviations from the ASCII mockups:
   placeholders offscreen; live mode uses the real controls.
 - The first-run card sits above the off-state duration and floor chips, matching
   the presenter rather than a separate mockup.
+- The card ends automatically once notifications are allowed and hides its button
+  after a denial, because macOS does not ask twice.
 - The on-state fixture has the lid closed, so the Power line reads
   "On battery · Lid closed".
 

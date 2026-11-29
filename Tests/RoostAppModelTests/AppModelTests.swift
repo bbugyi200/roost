@@ -55,6 +55,42 @@ struct AppModelTests {
         #expect(effects == [.persistFirstRunDone])
     }
 
+    @Test func allowedNotificationAuthorizationDismissesFirstRunCardOnce() {
+        for authorization in [NotificationAuthorization.authorized, .provisional] {
+            let result = AppReducer.reduce(
+                state: AppState(firstRunDone: false),
+                input: .authorizationChanged(authorization), env: env)
+            #expect(result.0.firstRunDone)
+            #expect(result.1 == [.persistFirstRunDone])
+
+            let alreadyDone = AppReducer.reduce(
+                state: result.0, input: .authorizationChanged(authorization), env: env)
+            #expect(alreadyDone.0.firstRunDone)
+            #expect(alreadyDone.1.isEmpty)
+        }
+    }
+
+    @Test func undecidedOrDeniedAuthorizationKeepsFirstRunCard() {
+        for authorization in [NotificationAuthorization.unknown, .notDetermined, .denied] {
+            let result = AppReducer.reduce(
+                state: AppState(firstRunDone: false),
+                input: .authorizationChanged(authorization), env: env)
+            #expect(!result.0.firstRunDone)
+            #expect(result.1.isEmpty)
+        }
+    }
+
+    @Test func firstRunAuthorizationButtonMatchesSystemPromptAvailability() {
+        for authorization in [NotificationAuthorization.unknown, .notDetermined] {
+            let state = AppState(firstRunDone: false, authorization: authorization)
+            #expect(
+                AppPresenter.panel(state).allowNotificationsButton == Copy.App.allowNotifications)
+        }
+        let denied = AppPresenter.panel(
+            AppState(firstRunDone: false, authorization: .denied))
+        #expect(denied.allowNotificationsButton == nil)
+    }
+
     @Test func configurationErrorIsOneFooterLineAndKeepsDefaults() {
         var state = AppState(configError: "invalid value")
         state.config = Config()

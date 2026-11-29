@@ -1,4 +1,6 @@
- ✓ roost install plan · cd801e350ab687d16f5788e8552be7012e50c24887296c6265ec2fb6d026cb2e
+ ✓ roost install plan · cc409a9b3cfe8554ac1fc9262a672c21dbec4d5713ea85a23f0f4471a7407598
+   bootout   com.bbugyi.roost  gui/501
+   remove    /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist
    write     /Library/Application Support/Roost/policy.json  0644 root:wheel
             max_duration  8h
             min_floor  10%
@@ -6,4 +8,4 @@
    write     /Users/other/Library/LaunchAgents/com.bbugyi.roost.plist  0644 502:20
    bootstrap com.bbugyi.roost  /Users/other/Library/LaunchAgents/com.bbugyi.roost.plist  gui/502
    kickstart com.bbugyi.roost  gui/502
-   → sudo /from/roost install --yes --expect-plan cd801e350ab687d16f5788e8552be7012e50c24887296c6265ec2fb6d026cb2e --from /from --owner 502
+   → sudo /from/roost install --yes --expect-plan cc409a9b3cfe8554ac1fc9262a672c21dbec4d5713ea85a23f0f4471a7407598 --from /from --owner 502

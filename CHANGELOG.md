@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix the first-run notification card so it closes and persists when notification
+  delivery is allowed, and hides its authorization button after a denial.
+- Fix owner changes in `roost install` and `roost uninstall` to boot out the
+  previous owner's LaunchAgent and remove its plist before writing or bootstrapping
+  the new owner's agent.
+- Correct the `scripts/cert.sh` signing comment: `bundle.sh` temporarily adds its
+  dedicated keychain to the search list for identity resolution and restores it.
 - Record the signing outcome in `docs/development.md` › Signing: on macOS 26.5
   an ad-hoc build kept its notification grant (`authorized`, `alert`) across
   two consecutive rebuilds and reinstalls with new cdhashes, so ad-hoc stays

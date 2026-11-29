@@ -250,7 +250,9 @@ public enum AppPresenter {
         case .firstRun:
             title = Copy.App.firstRunTitle
             subtitle = Copy.App.firstRunBody
-            allowNotifications = Copy.App.allowNotifications
+            if state.authorization == .unknown || state.authorization == .notDetermined {
+                allowNotifications = Copy.App.allowNotifications
+            }
             primaryButton = Copy.App.start
             primaryEnabled = state.canStart
             footer = [Copy.App.startFooter]
