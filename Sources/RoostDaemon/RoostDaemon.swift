@@ -185,6 +185,17 @@ public enum RoostDaemon {
         )
         let report = failsafe.run(force: force, reason: reason ?? .uninstall)
         logger.info("failsafe: \(report.action), exit \(report.exitCode)")
+        if !force {
+            // Scheduled passes leave a stamp for `roost doctor`.
+            let stamp = FailsafeStamp(
+                epoch: Int64(Date().timeIntervalSince1970), action: report.action.wireName,
+                exitCode: report.exitCode)
+            do {
+                try store.writeFailsafeStamp(stamp)
+            } catch {
+                logger.warning("failsafe stamp not written: \(error)")
+            }
+        }
         return Int32(report.exitCode)
     }
 

@@ -167,7 +167,9 @@ public final class DaemonRuntime: @unchecked Sendable {
                 engine = transition.state
                 for action in transition.actions {
                     if case .beginEnd(let reason, let policy) = action {
-                        runEnd(reason: reason, sleepPolicy: policy, budget: 1)
+                        runEnd(
+                            reason: reason, sleepPolicy: policy,
+                            budget: EndingPolicy.urgentAckBudget)
                     }
                 }
                 writeHeartbeat(readings: freshReadings(), now: clock.now())
@@ -268,7 +270,7 @@ public final class DaemonRuntime: @unchecked Sendable {
                     type: .warning, eventID: eventID, needAck: true,
                     warning: warningFields.0, batteryPercent: warningFields.1,
                     thresholdPercent: warningFields.2))
-            if !waiter.waitForAck(eventID: eventID, timeout: 1) {
+            if !waiter.waitForAck(eventID: eventID, timeout: EndingPolicy.notifyAckBudget) {
                 if let notifier {
                     let remaining = session.deadlineContinuous - now.continuous
                     let note = Copy.warningNotification(
@@ -286,10 +288,7 @@ public final class DaemonRuntime: @unchecked Sendable {
     }
 
     private func endBudget(for reason: StopReason) -> TimeInterval {
-        switch reason {
-        case .thermalCritical, .shutdown, .failsafeRecovery: 1
-        default: 3
-        }
+        EndingPolicy.ackBudget(reasonCode: reason.reasonCode.rawValue)
     }
 
     private func runEnd(reason: StopReason, sleepPolicy: SleepPolicy, budget: TimeInterval) {
@@ -391,7 +390,7 @@ public final class DaemonRuntime: @unchecked Sendable {
     private func emitStarted(session: Session) {
         let eventID = UUID().uuidString.lowercased()
         dispatcher.broadcast(event: Event(type: .started, eventID: eventID, needAck: true))
-        if !waiter.waitForAck(eventID: eventID, timeout: 1) {
+        if !waiter.waitForAck(eventID: eventID, timeout: EndingPolicy.notifyAckBudget) {
             if let notifier {
                 let note = Copy.startNotification(
                     endsAt: session.endsAt, floor: session.floorPercent, origin: session.origin)

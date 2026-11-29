@@ -15,6 +15,8 @@ The `roost` command is a stateless client of `roostd`. It never writes
 | `roost log [-n N]` | Recent sessions, newest first |
 | `roost config show` | Each value and whether it came from built-in defaults, a file, or a flag |
 | `roost config path` | Configuration file path (`ROOST_CONFIG` overrides) |
+| `roost doctor [-j]` | Check the install, sleep override, reachability, notifications, security, and proof |
+| `roost drill` | Guided closed-lid test, at the Mac only (needs a TTY; refuses `--yes` and SSH) |
 | `roost completion zsh\|bash\|fish` | Print a completion script |
 | `roost version` | Print `roost 0.1.0` |
 | `roost install` | Plan-hashed install of the CLI, roostd, both LaunchDaemons, Roost.app, and policy |
@@ -23,7 +25,81 @@ The `roost` command is a stateless client of `roostd`. It never writes
 Global options: `--ascii`, `--color auto\|always\|never`, `-v/--verbose`.
 Machine output: `-j/--json` emits `{"schema_version": 1, …}`.
 
-`doctor` and `drill` arrive in later phases. They are not stubbed.
+## Doctor
+
+```text
+$ roost doctor
+ roost doctor · roost 0.1.0 · macOS 26.5 (25F71)
+
+ Install
+   ✓ roostd is running · pid 98481
+   ✓ the socket answers · roostd 0.1.0 matches this CLI
+   ✓ the heartbeat is fresh · 3s ago
+   ✓ the failsafe ran 42s ago · every 60s
+   ✓ the policy is readable · 8h cap · 10% minimum floor · owner uid 503
+
+ Sleep override
+   ✓ SleepDisabled is off · closing the lid sleeps the Mac
+   ✓ no other tool overrides lid sleep · Amphetamine: closed-display mode off
+
+ Reachability
+   ✓ Remote Login is on
+   ✓ Tailscale is running · 100.108.201.99
+
+ Notifications
+   ✓ Roost.app is running · pid 43383
+   ✓ notifications are allowed
+   ✓ the alert style is Persistent
+
+ Security
+   ✓ the screen locks immediately
+
+ Proof
+   ⚠ no drill on record
+     → roost drill   (at the Mac, lid open, on a desk)
+
+ ⚠ 1 warning · 13 ok
+```
+
+Every `⚠` and `✗` line is followed by a `→` fix. Doctor exits `1` only when a check
+is `✗`; warnings alone exit `0`. It never needs root and never changes anything.
+
+| Section | Checks |
+| --- | --- |
+| Install | `roostd` loaded and running; the socket answers and the daemon version matches this CLI; the heartbeat is fresh (warn past 20 s, fail past 90 s); the failsafe job is loaded and its stamp is under 150 s old; `policy.json` is readable (warn when its owner is not you) |
+| Sleep override | `SleepDisabled` read from the IORegistry, and whether the running session owns it (a flag with no session is foreign: `✗`); conflicts: Amphetamine closed-display mode, Amphetamine Power Protect, LidAwake |
+| Reachability | Remote Login (`com.openssh.sshd` enabled); Tailscale `BackendState` is `Running` |
+| Notifications | Roost.app's login agent is running; authorization and alert style from `Roost --notification-status` (Persistent is `✓`, Temporary is `⚠`) |
+| Security | The screen lock is immediate (`sysadminctl -screenLock status`) |
+| Proof | The newest drill passed on the current macOS version; it is stale after an OS update |
+
+[Troubleshooting](troubleshooting.md#reading-roost-doctor) maps each line to its
+cause.
+
+`-j/--json` prints `{schema_version: 1, version, os_version, os_build, ok,
+counts {ok, warn, fail}, checks [{id, section, status, title, detail, fix}]}` with
+stable check ids such as `install.daemon`, `sleep.flag`, and `proof.drill`.
+
+## Drill
+
+`roost drill` is Bryan's guided proof that this Mac holds a closed lid and then
+sleeps. Agents never run it. It refuses `--yes`, refuses without a terminal on
+stdin and stdout, refuses over SSH (the connection would drop when the Mac sleeps),
+and asks you to type the Mac's name.
+
+1. **Preflight.** Doctor runs without Proof; any `✗` stops the drill. A running
+   session or a closed lid also stops it.
+2. **Arm.** A 3-minute session at your default floor.
+3. **Close the lid** and wait. The terminal pauses while the Mac sleeps.
+4. **Verdict.** After you open the lid, the drill reads the session's `roost log`
+   row and `pmset -g log`: held awake with no sleep before the timer, ended by the
+   timer, sleep requested and confirmed, woke when the lid opened. Then it asks
+   whether the lock screen appeared.
+5. **Attest.** One JSON line goes to `~/.local/state/roost/drills.jsonl`
+   (`$XDG_STATE_HOME/roost/drills.jsonl` when set). `roost doctor` reads it.
+
+Exit `0` means every step passed; `1` means a refusal or a failed step; `2` is
+`--yes`.
 
 ## Install and uninstall
 

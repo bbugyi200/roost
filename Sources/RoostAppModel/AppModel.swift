@@ -156,6 +156,12 @@ public struct AppState: Equatable, Sendable {
     public var lastLidSoundAt: Date?
     public var recentSessions: [SessionLogEntry]
     public var configError: String?
+    /// Hook runs already started, keyed by `HookRun.id`.
+    public var startedHookIDs: Set<String> = []
+    /// Stop notifications whose `on_stop` hook is still running.
+    public var runningStopHooks: Set<String> = []
+    /// Acks held until the stop hook for that notification finishes.
+    public var acksAwaitingHooks: [String: [String]] = [:]
 
     public init(
         connection: AppConnection = .starting, snapshot: StateSnapshot? = nil,
@@ -275,6 +281,7 @@ public enum AppInput: Equatable, Sendable {
     case requestResult(Response)
     case requestRefused(IPCError)
     case logEntries([SessionLogEntry])
+    case hookFinished(id: String, holdsAckFor: String?)
 }
 
 public enum AppEffect: Equatable, Sendable {
@@ -288,6 +295,7 @@ public enum AppEffect: Equatable, Sendable {
     case requestAuthorization
     case fetchLog(limit: Int)
     case persistFirstRunDone
+    case runHook(HookRun)
 }
 
 public enum AppReducer {
@@ -403,7 +411,15 @@ public enum AppReducer {
             let eventIDs = state.pendingNotificationAcks.removeValue(forKey: identifier) ?? []
             if success, state.authorization.allowsDelivery {
                 if !eventIDs.isEmpty { state.acknowledgeableNotificationIDs.insert(identifier) }
-                effects += eventIDs.map { .ack(eventID: $0) }
+                acknowledge(eventIDs, for: identifier, state: &state, effects: &effects)
+            }
+
+        case .hookFinished(let id, let holdsAckFor):
+            _ = id
+            if let identifier = holdsAckFor {
+                state.runningStopHooks.remove(identifier)
+                let held = state.acksAwaitingHooks.removeValue(forKey: identifier) ?? []
+                effects += held.map { .ack(eventID: $0) }
             }
 
         case .requestResult(let response):
@@ -435,10 +451,20 @@ public enum AppReducer {
                 let plan = NotificationPlanner.plan(
                     event: event, snapshot: state.snapshot, environment: state.environment)
             else { return }
+            if let hook = HookPlanner.plan(
+                event: event, notification: plan, snapshot: state.snapshot,
+                hooks: state.config.hooks),
+                !state.startedHookIDs.contains(hook.id)
+            {
+                state.startedHookIDs.insert(hook.id)
+                if let identifier = hook.holdsAckFor { state.runningStopHooks.insert(identifier) }
+                effects.append(.runHook(hook))
+            }
             if state.deliveredNotificationIDs.contains(plan.identifier) {
                 if event.needAck, let eventID = event.eventID, state.authorization.allowsDelivery {
                     if state.acknowledgeableNotificationIDs.contains(plan.identifier) {
-                        effects.append(.ack(eventID: eventID))
+                        acknowledge(
+                            [eventID], for: plan.identifier, state: &state, effects: &effects)
                     }
                 }
                 return
@@ -539,6 +565,22 @@ public enum AppReducer {
         case .fetchRecentSessions:
             effects.append(.fetchLog(limit: 5))
         }
+    }
+
+    /// Sends acks now, or holds them while the stop hook for that notification
+    /// still runs, so `on_stop` lands before roostd clears the flag and sleeps.
+    private static func acknowledge(
+        _ eventIDs: [String], for identifier: String, state: inout AppState,
+        effects: inout [AppEffect]
+    ) {
+        guard !eventIDs.isEmpty else { return }
+        if state.runningStopHooks.contains(identifier) {
+            var held = state.acksAwaitingHooks[identifier] ?? []
+            for eventID in eventIDs where !held.contains(eventID) { held.append(eventID) }
+            state.acksAwaitingHooks[identifier] = held
+            return
+        }
+        effects += eventIDs.map { .ack(eventID: $0) }
     }
 
     private static func nextRequestID(_ state: inout AppState) -> String {

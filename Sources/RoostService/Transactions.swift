@@ -300,8 +300,9 @@ public struct EndTransaction: Sendable {
         generation: UInt64? = nil,
         reason: StopReason,
         sleepPolicy: SleepPolicy,
-        ackBudget: TimeInterval = 3
+        ackBudget: TimeInterval? = nil
     ) throws -> EndResult {
+        let budget = ackBudget ?? EndingPolicy.ackBudget(reasonCode: reason.reasonCode.rawValue)
         let completion = try store.withLock(timeout: lockTimeout) {
             guard case .valid(let record) = try store.loadRecord() else {
                 switch try store.loadRecord() {
@@ -321,7 +322,7 @@ public struct EndTransaction: Sendable {
                 record: record,
                 reason: reason,
                 sleepPolicy: sleepPolicy,
-                ackBudget: ackBudget,
+                ackBudget: budget,
                 preserveExistingEnd: true
             )
         }

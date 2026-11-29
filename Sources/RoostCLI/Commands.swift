@@ -37,8 +37,9 @@ struct Root: ParsableCommand {
             """,
         version: RoostCLI.version,
         subcommands: [
-            CompletionCommand.self, ConfigCommand.self, Extend.self, Install.self,
-            LogCommand.self, Off.self, On.self, Status.self, Uninstall.self, Version.self,
+            CompletionCommand.self, ConfigCommand.self, DoctorCommand.self, DrillCommand.self,
+            Extend.self, Install.self, LogCommand.self, Off.self, On.self, Status.self,
+            Uninstall.self, Version.self,
         ],
         defaultSubcommand: Status.self
     )
@@ -268,6 +269,60 @@ struct LogCommand: ParsableCommand, RoostAction {
         }
         return CLIResult(
             exitCode: 0, stdout: Renderer.log(response.log ?? [], context: render), stderr: stderr)
+    }
+}
+
+struct DoctorCommand: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "doctor",
+        abstract: "Check the install, sleep override, reachability, notifications, and proof.",
+        discussion: "Every ⚠ and ✗ line has a → fix line. Exits 1 only when a check fails."
+    )
+
+    @OptionGroup var globals: GlobalOptions
+    @OptionGroup var jsonOptions: JSONOptions
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        let theme = makeTheme(globals, context)
+        let render = makeRender(theme, context)
+        let facts = context.doctorFacts.gather(
+            client: context.client, environment: context.environment, now: context.now)
+        let report = Doctor.report(facts, locale: context.locale, timeZone: context.timeZone)
+        if jsonOptions.json {
+            do {
+                return CLIResult(
+                    exitCode: report.exitCode, stdout: try JSONOutput.encode(report))
+            } catch {
+                return CLIResult(exitCode: 1, stdout: "", stderr: "roost: \(error)\n")
+            }
+        }
+        return CLIResult(
+            exitCode: report.exitCode, stdout: Renderer.doctor(report, context: render))
+    }
+}
+
+struct DrillCommand: ParsableCommand, RoostAction {
+    static let configuration = CommandConfiguration(
+        commandName: "drill",
+        abstract: "Run the guided closed-lid test at the Mac (needs a terminal; never unattended).",
+        discussion: """
+            Arms a 3-minute session, asks you to close the lid, and checks that the Mac \
+            held awake, ended by the timer, slept, woke on open, and showed the lock \
+            screen. The result is saved to ~/.local/state/roost/drills.jsonl, which \
+            roost doctor reads. Agents never run this.
+            """
+    )
+
+    @OptionGroup var globals: GlobalOptions
+
+    @Flag(
+        name: [.customShort("y"), .customLong("yes")],
+        help: "Refused: the drill never runs unattended.")
+    var yes = false
+
+    func perform(_ context: CLIContext) -> CLIResult {
+        Drill.run(
+            Drill.Options(yes: yes, ascii: globals.ascii, color: globals.color), context: context)
     }
 }
 

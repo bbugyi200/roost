@@ -36,6 +36,9 @@ public struct CLIInvocation: Sendable {
     public var configExists: Bool?
     public var installEnvironment: InstallEnvironment?
     public var stdoutSink: (@Sendable (String) -> Void)?
+    public var doctorFacts: (any DoctorFactsSource)?
+    public var drillTerminal: (any DrillTerminal)?
+    public var drillHost: (any DrillHost)?
 
     public init(
         arguments: [String],
@@ -51,7 +54,10 @@ public struct CLIInvocation: Sendable {
         configPath: String? = nil,
         configExists: Bool? = nil,
         installEnvironment: InstallEnvironment? = nil,
-        stdoutSink: (@Sendable (String) -> Void)? = nil
+        stdoutSink: (@Sendable (String) -> Void)? = nil,
+        doctorFacts: (any DoctorFactsSource)? = nil,
+        drillTerminal: (any DrillTerminal)? = nil,
+        drillHost: (any DrillHost)? = nil
     ) {
         self.arguments = arguments
         self.environment = environment
@@ -67,6 +73,9 @@ public struct CLIInvocation: Sendable {
         self.configExists = configExists
         self.installEnvironment = installEnvironment
         self.stdoutSink = stdoutSink
+        self.doctorFacts = doctorFacts
+        self.drillTerminal = drillTerminal
+        self.drillHost = drillHost
     }
 }
 
@@ -86,6 +95,9 @@ struct CLIContext: Sendable {
     var install: InstallEnvironment
     var usesInjectedInstallConfig: Bool
     var stdoutSink: (@Sendable (String) -> Void)?
+    var doctorFacts: any DoctorFactsSource
+    var drillTerminal: any DrillTerminal
+    var drillHost: any DrillHost
 }
 
 /// ArgumentParser command tree, renderers, and the install planner.
@@ -161,7 +173,10 @@ public enum RoostCLI {
             socketPath: socketPath,
             install: install,
             usesInjectedInstallConfig: invocation.config != nil,
-            stdoutSink: invocation.stdoutSink
+            stdoutSink: invocation.stdoutSink,
+            doctorFacts: invocation.doctorFacts ?? SystemDoctorFacts(),
+            drillTerminal: invocation.drillTerminal ?? StandardDrillTerminal(),
+            drillHost: invocation.drillHost ?? SystemDrillHost()
         )
     }
 

@@ -172,7 +172,37 @@ struct TransactionTests {
         #expect(events.events[0].needAck)
         #expect(events.events[0].sleepExpected)
         #expect(ack.waits.count == 1)
-        #expect(ack.waits[0].1 == 3)
+        #expect(ack.waits[0].1 == EndingPolicy.endingAckBudget)
+    }
+
+    @Test func urgentEndsWaitOneSecondForTheAck() throws {
+        for reason in [StopReason.thermalCritical, .shutdown, .failsafeRecovery] {
+            let values = activeFixture(lid: .open, deskMode: nil)
+            let ack = FakeAckWaiter(acknowledges: true)
+            let transaction = endTransaction(
+                store: values.store, clock: values.clock, sensors: values.sensors,
+                flag: values.flag, sleep: values.sleep, events: FakeEndingEventSink(),
+                ackWaiter: ack)
+            _ = try transaction.run(reason: reason, sleepPolicy: .auto)
+            #expect(ack.waits.map(\.1) == [EndingPolicy.urgentAckBudget], "\(reason)")
+        }
+    }
+
+    @Test func failsafeStampIsWrittenOnlyIntoAnExistingRunDirectory() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("roost-stamp-\(UUID().uuidString)")
+        let layout = MachineLayout(root: root)
+        let store = FileStore(layout: layout)
+        let stamp = FailsafeStamp(epoch: 1_795_977_658, action: "no_record", exitCode: 0)
+        #expect(try store.writeFailsafeStamp(stamp) == false)
+        #expect(!FileManager.default.fileExists(atPath: layout.runDirectoryURL.path))
+        try store.ensureDirectories()
+        #expect(try store.writeFailsafeStamp(stamp) == true)
+        #expect(store.readFailsafeStamp() == stamp)
+        let attributes = try FileManager.default.attributesOfItem(
+            atPath: layout.failsafeStampURL.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o644)
+        #expect(FailsafeAction.notTriggered.wireName == "not_triggered")
     }
 
     @Test func endUsesFallbackAfterMissingAckAndRecordsDeskSkip() throws {

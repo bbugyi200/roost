@@ -37,8 +37,9 @@ These steps are idempotent under `/var/db/roost/lock`; the daemon and failsafe s
 them:
 
 1. Persist `ending` with its reason and sleep policy.
-2. Emit `ending` to subscribers and wait for an app ack (≤ 3 s, or ≤ 8 s once hooks
-   exist; 1 s for critical-thermal or failsafe ends, which skip hooks).
+2. Emit `ending` to subscribers and wait for an app ack: ≤ 8 s, which covers a 5 s
+   `on_stop` hook plus the banner; 1 s for critical-thermal, shutdown, and failsafe
+   ends, which skip hooks. `RoostCore.EndingPolicy` holds these numbers for both sides.
 3. With no ack, post the `osascript` fallback and wait about 1 s more so the banner
    lands before sleep.
 4. Run `pmset -a disablesleep 0` and verify `SleepDisabled = No` in the IORegistry.
@@ -69,7 +70,7 @@ and crash recovery safe from duplicate sleep requests.
 | `~bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist`    | owner 644      | app at login, `KeepAlive {SuccessfulExit: false}`, Aqua only  |
 | `/Library/Application Support/Roost/policy.json`         | root:wheel 644 | root-enforced `max_duration`, `min_floor`, `owner_uid`       |
 | `/var/db/roost/{session.json,heartbeat,log.jsonl,lock}`   | root 644/600   | lease record, liveness, session history, mutation lock       |
-| `/var/run/roost/{roostd.sock,status}`                    | root           | socket (peer-checked) and the one-line status for tmux       |
+| `/var/run/roost/{roostd.sock,status,failsafe}`           | root           | socket (peer-checked), one-line status for tmux, failsafe stamp |
 
 `RoostCore.MachineLayout` is the source of those paths (plus the CLI and
 `roostd` binaries and the labels `com.bbugyi.roostd` /
@@ -120,6 +121,7 @@ as "a record exists" rather than crashed on.
 | `log.jsonl` (+ `log.jsonl.1`) | 0644 | One row per finished session. Rotate at 1 MiB, keeping one old file. Newest-first reads walk the current file then the rotated file. The newest row can be rewritten for `woke_at`. |
 | `lock` | 0600 | `flock` target for every mutation; acquire with a timeout. The lock fd is never inherited. |
 | `status` | 0644 | `off\n` or `on <remaining_s> <ends_at_epoch> <normal\|ending\|problem>\n` |
+| `failsafe` (in `/var/run/roost`) | 0644 | `<epoch_s> <action> <exit_code>\n`, rewritten by every scheduled `roostd failsafe` pass (not `--force`), only when `/var/run/roost` already exists. `roost doctor` calls the failsafe stale after 150 s. |
 | `policy.json` | 0644 | `{max_duration_s, min_floor_pct, owner_uid}`, clamped to the hard bounds (≤ 24 h, ≥ 5%). Missing or unreadable policy yields built-in defaults with `owner_uid = nil` (root only) and problem `policy_missing`. |
 
 `reason_code` values: `deadline`, `battery_floor`, `battery_unreadable`,
@@ -155,7 +157,7 @@ carries a full `StateSnapshot`: projection over a 10-minute discharge ring,
 readings, `Engine.step`, warnings with ack (1 s) and fallback, `beginEnd` into
 the end transaction, heartbeat and status-file writes, and a `state` push to
 subscribers. `started` carries `need_ack` (1 s, then the fallback); `ending`
-waits up to 3 s, or 1 s for critical-thermal and shutdown ends. On each
+waits up to 8 s, or 1 s for critical-thermal and shutdown ends. On each
 open→closed transition during an active session it calls `displaySleepNow`
 once and emits `lid`. SIGTERM ends with `shutdown` / `never` on the 1 s
 budget, then exits 0. A console uid changing away from the owner ends with
@@ -205,7 +207,7 @@ banners. It acknowledges an event only when its banner can reach the owner, so t
 daemon's osascript fallback fires exactly when the app cannot deliver.
 
 1. **Event.** roostd broadcasts `started`, `warning`, or `ending` with an `event_id` and
-   `need_ack`, then waits its budget: 1 s for `started` and `warning`; 3 s for `ending`,
+   `need_ack`, then waits its budget: 1 s for `started` and `warning`; 8 s for `ending`,
    or 1 s for critical-thermal, failsafe, and shutdown ends.
 2. **Plan.** The reducer's `NotificationPlanner` maps the event to a request id
    `<TYPE>-<session_id>[-<warning kind>]`, a category, the `RoostCore.Copy` title and
@@ -215,7 +217,8 @@ daemon's osascript fallback fires exactly when the app cannot deliver.
    notification settings and feeds both results back to the reducer.
 4. **Ack.** The reducer sends `ack {event_id}` on a separate short connection only when
    the add succeeded **and** authorization is `authorized` or `provisional`. A failed
-   add, `not_determined`, or `denied` never acks.
+   add, `not_determined`, or `denied` never acks. For `ending`, the ack also waits for
+   the `on_stop` hook to finish (see [Hooks](#hooks)), so the hook lands before sleep.
 5. **Fallback.** Without an ack inside the budget, roostd posts the same `Copy` text
    through osascript in the owner's GUI session (attributed to Script Editor). A banner
    is never lost, and once the app is authorized it is never duplicated. `ended` posts
@@ -251,3 +254,55 @@ A `lid` event during an active session plays the `Tink` system sound at the syst
 volume when `lid_close_sound` is on, at most once per 10 s. The sound is loaded at
 launch; the first play in a process can stall briefly while CoreAudio warms up, and each
 play logs its duration.
+
+## Hooks
+
+`[hooks]` in `~/.config/roost/config.toml` holds three shell commands. `Roost.app`
+runs them as the user; root never executes user-supplied text.
+
+| Hook | Event | Holds the ack | Skipped for |
+| ---- | ----- | ------------- | ----------- |
+| `on_start` | `started` | no | — |
+| `on_warn` | `warning` (deadline or battery) | no | — |
+| `on_stop` | `ending` | yes | `thermal_critical`, `shutdown`, `failsafe_recovery` |
+
+The portable `HookPlanner` (in `RoostAppModel`) turns an ackable event plus its
+notification plan into a `HookRun`; the reducer emits `runHook` once per event id
+alongside the banner post. `HookRunner` runs `/bin/zsh -lc <command>` with stdin,
+stdout, and stderr on `/dev/null` and the app's environment plus:
+
+| Variable | Value |
+| -------- | ----- |
+| `ROOST_EVENT` | `start`, `warn`, or `stop` |
+| `ROOST_REASON` | `started`; the warning kind (`deadline`, `battery_floor`); or the stop `reason_code` |
+| `ROOST_TITLE`, `ROOST_MESSAGE` | the banner's title and body |
+| `ROOST_ENDS_AT` | the session end, ISO 8601 UTC |
+| `ROOST_REMAINING` | whole seconds left |
+| `ROOST_ORIGIN` | who started the session (`menu`, `cli`, `notification`, `ssh{host}`) |
+| `ROOST_BATTERY` | battery percent, or empty when unreadable |
+| `ROOST_SESSION_ID` | the session id |
+| `ROOST_SLEEP_EXPECTED` | `stop` only: `1` when the Mac sleeps right after |
+
+Each hook gets 5 s (`EndingPolicy.hookTimeout`); then the shell gets SIGTERM and,
+0.5 s later, SIGKILL. For `ending`, the reducer holds the banner's ack in
+`acksAwaitingHooks` until `hookFinished`, so roostd (waiting up to 8 s) clears the
+flag and sleeps only after `on_stop` returns. An urgent end skips hooks because its
+1 s budget cannot fit one. A slow or failing hook never blocks the end: at worst
+the ack misses the budget and roostd posts its osascript fallback.
+
+## Doctor and drill
+
+`roost doctor` gathers `DoctorFacts` once through read-only, fixed-argv probes
+(`launchctl print`, `launchctl print-disabled system`, `ioreg`, `ps`, `defaults`,
+the Tailscale CLI with `TERM=dumb`, `Roost --notification-status --json`, and
+`sysadminctl -screenLock status`), each with a timeout, then evaluates checks as a
+pure function of those facts, so the screen is golden-tested on Linux.
+
+`roost drill` refuses `--yes`, a non-TTY stdin or stdout, and SSH. It requires
+the typed host name, runs doctor (without Proof) as preflight, arms a 180 s
+session with `origin: cli`, and polls `status` every 2 s; the poll loop simply
+pauses while the Mac sleeps. Afterwards it reads the session's log row (waiting up
+to 60 s for the sleep outcome and `woke_at`) and the `pmset -g log` `Sleep` and
+`Wake` rows, asks about the lock screen, and appends a `DrillAttestation` to
+`~/.local/state/roost/drills.jsonl` (`$XDG_STATE_HOME` honored). Doctor's Proof
+section reads the newest line and calls it stale once `macOS` changes.

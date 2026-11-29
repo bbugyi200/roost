@@ -55,6 +55,10 @@ public struct MachineLayout: Equatable, Sendable {
         runDirectoryURL.appendingPathComponent("status", isDirectory: false)
     }
 
+    public var failsafeStampURL: URL {
+        runDirectoryURL.appendingPathComponent("failsafe", isDirectory: false)
+    }
+
     public var socketURL: URL {
         runDirectoryURL.appendingPathComponent("roostd.sock", isDirectory: false)
     }
@@ -123,6 +127,7 @@ public struct MachineLayout: Equatable, Sendable {
     public static let logMode: UInt16 = 0o644
     public static let lockMode: UInt16 = 0o600
     public static let statusMode: UInt16 = 0o644
+    public static let failsafeStampMode: UInt16 = 0o644
     public static let policyMode: UInt16 = 0o644
     public static let directoryMode: UInt16 = 0o755
     public static let socketMode: UInt16 = 0o666

@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- Add `roost doctor [-j]`: read-only checks grouped as Install (roostd running,
+  the socket answers with a matching version, a fresh heartbeat, a failsafe
+  stamp under 150 s old, a readable policy), Sleep override (`SleepDisabled`
+  from the IORegistry and whether the session owns it; Amphetamine
+  closed-display mode, Power Protect, and LidAwake conflicts), Reachability
+  (Remote Login, Tailscale `BackendState`), Notifications (the app's login
+  agent, authorization, alert style), Security (an immediate screen lock), and
+  Proof (the newest drill, stale after a macOS update). Every `⚠`/`✗` has a
+  `→` fix; exit 1 only on `✗`. Probes are fixed-argv, timed out, and never
+  need root; checks are a pure function of the gathered facts and are
+  golden-tested on Linux.
+- Add `roost drill`, the guided closed-lid test for a person at the Mac. It
+  refuses `--yes`, a non-TTY stdin or stdout, and SSH; requires typing the
+  Mac's name; preflights with doctor; arms a 3-minute session; and after the
+  lid opens reads `roost log` and `pmset -g log` to judge held awake, ended by
+  the timer, sleep confirmed, and woke on open, then asks about the lock
+  screen. The attestation goes to `~/.local/state/roost/drills.jsonl`.
+- Add user hooks. Roost.app runs `[hooks] on_start`, `on_warn`, and `on_stop`
+  as the user through `/bin/zsh -lc` with `ROOST_EVENT`, `ROOST_REASON`,
+  `ROOST_TITLE`, `ROOST_MESSAGE`, `ROOST_ENDS_AT`, `ROOST_REMAINING`,
+  `ROOST_ORIGIN`, `ROOST_BATTERY`, `ROOST_SESSION_ID`, and (stop only)
+  `ROOST_SLEEP_EXPECTED`, each with a 5 s timeout. The stop banner's ack waits
+  for `on_stop`, so the hook lands before sleep. Critical-thermal, shutdown,
+  and failsafe ends skip hooks. The app re-reads the config on every ackable
+  event. `docs/configuration.md` documents an ntfy phone-notification example.
+- Raise roostd's normal `ending` ack budget from 3 s to 8 s (urgent ends stay
+  at 1 s). `RoostCore.EndingPolicy` now holds the budgets and the hook-skip
+  rule for both roostd and Roost.app.
+- Every scheduled `roostd failsafe` pass writes `/var/run/roost/failsafe`
+  (`<epoch> <action> <exit>`), only when that directory already exists, so
+  doctor can prove the job runs.
+- Docs: a README front door (hero image, what it is and isn't, quickstart, for
+  agents, safety rules, commands, install and uninstall), new
+  `docs/configuration.md` and `docs/troubleshooting.md` (manual recovery with
+  `sudo pmset -a disablesleep 0`, and how to read `roost log` and doctor), and
+  doctor, drill, and hooks in `docs/cli.md`, `docs/agents.md`, and
+  `docs/architecture.md`.
 - Fix the first-run notification card so it closes and persists when notification
   delivery is allowed, and hides its authorization button after a denial.
 - Fix owner changes in `roost install` and `roost uninstall` to boot out the

@@ -270,6 +270,32 @@ final class LiveAppModel {
                 sendRequest(Request(operation: .log, limit: limit))
             case .persistFirstRunDone:
                 defaults.set(true, forKey: Self.firstRunDefaultsKey)
+            case .runHook(let hook):
+                runHook(hook)
+            }
+        }
+    }
+
+    /// Runs a user hook off the main thread, then reports back so a held stop
+    /// ack can go out.
+    private func runHook(_ hook: HookRun) {
+        appLogger.info(
+            "running \(hook.event.rawValue, privacy: .public) hook \(hook.id, privacy: .public)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = HookRunner.run(hook)
+            let outcome: String
+            if let error = result.launchError {
+                outcome = "launch failed: \(error)"
+            } else if result.timedOut {
+                outcome = "timed out after \(Int(EndingPolicy.hookTimeout))s"
+            } else {
+                outcome = "exit \(result.exitCode ?? -1)"
+            }
+            appLogger.info(
+                "\(hook.event.rawValue, privacy: .public) hook \(hook.id, privacy: .public) \(outcome, privacy: .public) in \(String(format: "%.2f", result.duration), privacy: .public)s"
+            )
+            DispatchQueue.main.async {
+                self?.send(.hookFinished(id: hook.id, holdsAckFor: hook.holdsAckFor))
             }
         }
     }
@@ -357,6 +383,8 @@ final class LiveAppModel {
         } else {
             if let event = response.event {
                 appLogger.info("received daemon event \(event.type.rawValue, privacy: .public)")
+                // Hooks come from the file as it is now, not as it was at launch.
+                if [.started, .warning, .ending].contains(event.type) { reloadConfiguration() }
             }
             send(.response(response))
         }

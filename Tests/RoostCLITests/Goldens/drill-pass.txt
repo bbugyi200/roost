@@ -1,0 +1,22 @@
+ ● roost drill · a guided closed-lid test
+   roost arms a 3-minute session. You close the lid, the timer ends it,
+   and the Mac sleeps. Then you open the lid and confirm the lock screen.
+   Keep the Mac on a desk, not in a bag.
+
+   type this Mac's name (Kellys-MacBook-Pro) to begin: Kellys-MacBook-Pro
+ ✓ preflight · roost doctor found no problems
+ ● drill session armed · ends at 2:03 PM
+   → close the lid now. Open it again after 2:04 PM, once the Mac has slept.
+   this terminal pauses while the Mac sleeps. Ctrl-C leaves the
+   3-minute session to end on its own; roost off ends it now.
+   lid closed · holding awake until 2:03 PM
+   reading roost log and pmset -g log…
+ ✓ held awake with the lid closed · no sleep until the timer ended
+ ✓ ended by the timer · at 2:03 PM
+ ✓ sleep requested and confirmed · pmset: Software Sleep at 2:03 PM
+ ✓ woke when the lid opened · at 2:10 PM
+   did the lock screen appear when you opened the lid? [y/n] maybe
+   did the lock screen appear when you opened the lid? [y/n] y
+ ✓ the lock screen appeared
+
+ ✓ drill passed · saved to ~/.local/state/roost/drills.jsonl

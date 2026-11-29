@@ -1,0 +1,30 @@
+ roost doctor · roost 0.1.0 · macOS 26.5 (25F71)
+
+ Install
+   ✓ roostd is running · pid 98481
+   ✓ the socket answers · roostd 0.1.0 matches this CLI
+   ✓ the heartbeat is fresh · 3s ago
+   ✓ the failsafe ran 42s ago · every 60s
+   ✓ the policy is readable · 8h cap · 10% minimum floor · owner uid 503
+
+ Sleep override
+   ✓ SleepDisabled is off · closing the lid sleeps the Mac
+   ✓ no other tool overrides lid sleep · Amphetamine: closed-display mode off
+
+ Reachability
+   ✓ Remote Login is on
+   ✓ Tailscale is running · 100.108.201.99
+
+ Notifications
+   ✓ Roost.app is running · pid 43383
+   ✓ notifications are allowed
+   ✓ the alert style is Persistent
+
+ Security
+   ✓ the screen locks immediately
+
+ Proof
+   ⚠ no drill on record
+     → roost drill   (at the Mac, lid open, on a desk)
+
+ ⚠ 1 warning · 13 ok

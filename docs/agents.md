@@ -56,8 +56,20 @@ lease.
   gate with `--expect-plan`.
 - Never arm an indefinite session. There is no such mode.
 
-`roost log --json` and `roost config show` are safe. `doctor` arrives in a
-later phase.
+`roost log --json`, `roost config show`, and `roost doctor --json` are safe and
+read-only.
+
+## Diagnose
+
+```sh
+ssh mac zsh -lc 'roost doctor --json'
+```
+
+`ok` is `false` when any check failed; each non-`ok` check carries a `fix`
+command or setting. A doctor `✗` on `sleep.flag` (a foreign flag or a failed
+clear) means the Mac will not sleep with its lid closed: tell Bryan and follow
+[troubleshooting](troubleshooting.md). Never run its `sudo` fixes yourself; route
+them through `/sase_sudo`.
 
 ## Install
 

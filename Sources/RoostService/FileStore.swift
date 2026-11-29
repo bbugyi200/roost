@@ -83,6 +83,29 @@ public struct FileStore: SessionStore, Sendable {
         return StatusLine.parse(text)
     }
 
+    /// Records one failsafe pass. Writes only when `/var/run/roost` already
+    /// exists, so a pass racing an uninstall never recreates the directory.
+    @discardableResult
+    public func writeFailsafeStamp(_ stamp: FailsafeStamp) throws -> Bool {
+        var isDirectory: ObjCBool = false
+        guard
+            FileManager.default.fileExists(
+                atPath: layout.runDirectoryURL.path, isDirectory: &isDirectory),
+            isDirectory.boolValue
+        else { return false }
+        try POSIXFile.atomicWrite(
+            Data(stamp.wire.utf8), to: layout.failsafeStampURL,
+            mode: MachineLayout.failsafeStampMode)
+        return true
+    }
+
+    public func readFailsafeStamp() -> FailsafeStamp? {
+        guard let text = try? String(contentsOf: layout.failsafeStampURL, encoding: .utf8) else {
+            return nil
+        }
+        return FailsafeStamp.parse(text)
+    }
+
     public func appendLog(_ row: LogRow) throws {
         try ensureDirectories()
         try rotateLogIfNeeded()

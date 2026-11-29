@@ -1,0 +1,45 @@
+ roost doctor · roost 0.1.0 · macOS 26.5 (25F71)
+
+ Install
+   ✗ roostd isn't loaded
+     → sudo roost install
+   ✗ the socket is missing · /var/run/roost/roostd.sock
+     → sudo roost install
+   ✗ the heartbeat is 1h old · the failsafe takes over past 90s
+     → sudo launchctl kickstart -k system/com.bbugyi.roostd
+   ⚠ the failsafe is loaded but hasn't recorded a run · every 60s
+     → sudo roost install
+   ✗ the policy is missing or unreadable · policy.json
+     → sudo roost install
+
+ Sleep override
+   ✗ a foreign SleepDisabled flag is on · roost has no session and won't start
+     → sudo pmset -a disablesleep 0
+   ⚠ Amphetamine's closed-display mode is on · it has no battery floor or timer
+     → in Amphetamine's settings, allow closed-display sleep
+   ⚠ Amphetamine Power Protect is installed · it also changes closed-lid sleep
+     → remove it with Amphetamine Enhancer
+   ⚠ LidAwake is running · it also writes SleepDisabled
+     → quit LidAwake
+
+ Reachability
+   ✗ Remote Login is off · agents can't SSH in
+     → System Settings › General › Sharing › Remote Login
+   ✗ Tailscale is stopped · agents reach this Mac over the tailnet
+     → open -a Tailscale
+
+ Notifications
+   ✗ Roost.app isn't running · the menu-bar icon and banners need it
+     → launchctl kickstart -k gui/503/com.bbugyi.roost
+   ⚠ notifications aren't allowed yet · roostd falls back to plain banners
+     → open the Roost menu and click Allow notifications
+
+ Security
+   ✗ the screen locks 5m after sleep · it should lock at once
+     → System Settings › Lock Screen › Require password: Immediately
+
+ Proof
+   ⚠ the last drill ran on an older macOS · macOS 26.4 on Sun Nov 29; now 26.5
+     → roost drill   (at the Mac, lid open, on a desk)
+
+ ✗ 9 problems · 6 warnings · 0 ok

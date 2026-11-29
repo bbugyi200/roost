@@ -237,6 +237,21 @@ public enum FailsafeAction: Equatable, Sendable {
     case lockFailed
     case corruptRecord
     case staleGeneration
+
+    /// Stable snake_case name for the failsafe stamp and logs.
+    public var wireName: String {
+        switch self {
+        case .noRecord: "no_record"
+        case .foreignFlag: "foreign_flag"
+        case .flagUnknown: "flag_unknown"
+        case .notTriggered: "not_triggered"
+        case .ended: "ended"
+        case .clearFailed: "clear_failed"
+        case .lockFailed: "lock_failed"
+        case .corruptRecord: "corrupt_record"
+        case .staleGeneration: "stale_generation"
+        }
+    }
 }
 
 public struct FailsafeReport: Equatable, Sendable {
