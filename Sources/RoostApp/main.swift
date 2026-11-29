@@ -9,6 +9,12 @@ import os
 
 private let appLogger = Logger(subsystem: "com.bbugyi.roost", category: "app")
 
+// AppKit invokes local event monitors synchronously on the main event loop. This box
+// lets the monitor hand its event into that same synchronous MainActor context.
+private struct MonitoredEvent: @unchecked Sendable {
+    let value: NSEvent
+}
+
 @MainActor
 private enum AppEntrypoint {
     static func run() {
@@ -124,11 +130,11 @@ final class LiveAppModel {
         }
         if state.connection != oldConnection {
             appLogger.info(
-                "daemon connection changed: \(String(describing: state.connection), privacy: .public)"
+                "daemon connection changed: \(String(describing: self.state.connection), privacy: .public)"
             )
         }
         if state.isProblem != oldProblem {
-            appLogger.notice("daemon problem state changed: \(state.isProblem, privacy: .public)")
+            appLogger.notice("daemon problem state changed: \(self.state.isProblem, privacy: .public)")
         }
         execute(result.1)
         onStateChange?()
@@ -377,7 +383,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
             for: presentation, appearance: button.effectiveAppearance)
         button.toolTip = presentation.tooltip
         button.setAccessibilityLabel(presentation.voiceOverLabel)
-        button.accessibilityRole = .button
         refreshTimers()
     }
 
@@ -457,7 +462,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         guard keyboardMonitor == nil else { return }
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
+            let monitoredEvent = MonitoredEvent(value: event)
             MainActor.assumeIsolated {
+                let event = monitoredEvent.value
                 guard let self, self.popover?.isShown == true else { return event }
                 let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 if modifiers.contains(.command), event.charactersIgnoringModifiers == "." {
