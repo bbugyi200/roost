@@ -291,6 +291,18 @@ public enum Copy {
         public static let startedAtLabel = "started"
         public static let powerSeparator = " · "
         public static let tooltipOff = "Roost: off — closing the lid sleeps the Mac"
+        public static let notificationStatusTitle = "Roost notifications"
+        public static let notificationStatusBundle = "bundle"
+        public static let notificationStatusAuthorization = "authorization"
+        public static let notificationStatusAlertStyle = "alert style"
+        public static let notificationStatusSound = "sound"
+        public static let notificationStatusOn = "on"
+        public static let notificationStatusOff = "off"
+        public static let notificationStatusUsage = "usage: Roost --notification-status [--json]"
+        public static let notificationStatusNeedsBundle =
+            "Roost: --notification-status needs the Roost.app bundle (com.bbugyi.roost); run Roost.app/Contents/MacOS/Roost."
+        public static let notificationStatusTimedOut =
+            "Roost: the notification center did not answer within 5 seconds."
 
         public static func tooltipOn(endsAt: String, floor: Int) -> String {
             "Roost: awake with the lid closed until \(endsAt) or \(floor)% battery"

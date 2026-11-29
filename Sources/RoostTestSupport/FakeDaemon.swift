@@ -40,6 +40,7 @@ public final class FakeDaemon: @unchecked Sendable {
     private var logEntries: [SessionLogEntry]
     private var server: UnixSocketServer?
     private var acknowledgedIDs: [String] = []
+    private var acknowledgementObserver: (@Sendable (String) -> Void)?
     public var now: Date
 
     public init(
@@ -60,6 +61,13 @@ public final class FakeDaemon: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return acknowledgedIDs
+    }
+
+    /// Calls `observer` with each event ID acknowledged over the socket, after it is recorded.
+    public func observeAcknowledgements(_ observer: @escaping @Sendable (String) -> Void) {
+        lock.lock()
+        acknowledgementObserver = observer
+        lock.unlock()
     }
 
     public func setScenario(_ newScenario: FakeDaemonScenario) {
@@ -160,7 +168,11 @@ public final class FakeDaemon: @unchecked Sendable {
             if request.operation == .subscribe, self.isSessionCycle {
                 self.streamSessionCycle(request, on: connection)
             } else {
-                for response in self.handle(request) {
+                let responses = self.handle(request)
+                if request.operation == .ack, let eventID = request.eventID {
+                    self.notifyAcknowledgement(eventID)
+                }
+                for response in responses {
                     if !connection.send(response) { break }
                 }
             }
@@ -186,6 +198,13 @@ public final class FakeDaemon: @unchecked Sendable {
         log: [SessionLogEntry]? = nil
     ) -> Response {
         Response(id: request.id, state: snapshot, error: error, event: event, log: log)
+    }
+
+    private func notifyAcknowledgement(_ eventID: String) {
+        lock.lock()
+        let observer = acknowledgementObserver
+        lock.unlock()
+        observer?(eventID)
     }
 
     private var isSessionCycle: Bool {

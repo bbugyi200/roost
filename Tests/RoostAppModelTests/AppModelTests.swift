@@ -449,6 +449,102 @@ struct AppModelTests {
     }
 }
 
+struct NotificationContractTests {
+    @Test func registeredCategoriesMatchTheContractAndThePlans() {
+        let categories = NotificationPlanner.categories
+        #expect(categories.map(\.identifier) == ["START", "WARN", "STOP"])
+        #expect(
+            categories[0].actions == [
+                NotificationAction(identifier: "EXTEND_30", title: "+30 min"),
+                NotificationAction(identifier: "STOP", title: "Stop", destructive: true),
+            ])
+        #expect(
+            categories[1].actions == [
+                NotificationAction(identifier: "EXTEND_30", title: "+30 min"),
+                NotificationAction(identifier: "EXTEND_60", title: "+1 hour"),
+                NotificationAction(identifier: "STOP", title: "Stop"),
+            ])
+        #expect(categories[2].actions.isEmpty)
+
+        let snapshot = GalleryFixtures.panelStates.first { $0.0 == "on" }!.1.snapshot!
+        let events = [
+            Event(type: .started, eventID: "s", needAck: true),
+            Event(type: .warning, eventID: "w", needAck: true, warning: "deadline"),
+            Event(type: .ending, eventID: "e", needAck: true, reason: "Time is up."),
+        ]
+        for (event, category) in zip(events, categories) {
+            let plan = NotificationPlanner.plan(
+                event: event, snapshot: snapshot, environment: GalleryFixtures.environment)
+            #expect(plan?.category == category.category)
+            #expect(plan?.actions == category.actions)
+        }
+    }
+
+    @Test func responseIdentifiersMapToReducerActionsWithNotificationOrigin() {
+        let defaultID = "com.apple.UNNotificationDefaultActionIdentifier"
+        let cases: [(String, AppNotificationAction?)] = [
+            ("EXTEND_30", .extendThirty), ("EXTEND_60", .extendSixty), ("STOP", .stop),
+            (defaultID, .open), ("com.apple.UNNotificationDismissActionIdentifier", nil),
+            ("UNKNOWN", nil),
+        ]
+        for (identifier, expected) in cases {
+            #expect(
+                AppNotificationAction(
+                    actionIdentifier: identifier, defaultActionIdentifier: defaultID) == expected)
+        }
+
+        let env = GalleryFixtures.environment
+        let requests = [AppNotificationAction.extendThirty, .extendSixty, .stop].flatMap {
+            action in
+            AppReducer.reduce(state: AppState(), input: .notificationAction(action), env: env).1
+        }
+        #expect(
+            requests == [
+                .send(
+                    Request(
+                        id: "app-0", operation: .extend, origin: "notification",
+                        extensionSeconds: 1800)),
+                .send(
+                    Request(
+                        id: "app-0", operation: .extend, origin: "notification",
+                        extensionSeconds: 3600)),
+                .send(Request(id: "app-0", operation: .off, origin: "notification", sleep: .auto)),
+            ])
+    }
+
+    @Test func notificationStatusReportRendersJSONAndText() throws {
+        let report = NotificationStatusReport(
+            bundleID: "com.bbugyi.roost", authorization: .notDetermined, alertStyle: .banner,
+            soundEnabled: true)
+        #expect(
+            try report.jsonText() == """
+                {
+                  "alert_style" : "banner",
+                  "authorization" : "not_determined",
+                  "bundle_id" : "com.bbugyi.roost",
+                  "schema_version" : 1,
+                  "sound_enabled" : true
+                }
+
+                """)
+        #expect(
+            report.humanText() == """
+                Roost notifications
+                  bundle         com.bbugyi.roost
+                  authorization  not determined
+                  alert style    banner
+                  sound          on
+
+                """)
+        let decoded = try JSONDecoder().decode(
+            NotificationStatusReport.self, from: Data(try report.jsonText().utf8))
+        #expect(decoded == report)
+        for value in ["unknown", "not_determined", "denied", "authorized", "provisional"] {
+            #expect(NotificationAuthorization(rawValue: value)?.rawValue == value)
+        }
+    }
+}
+
 struct FakeDaemonSessionCycleTests {
     @Test func sessionCycleStreamsEventSequenceAndRecordsAcks() {
         #expect(FakeDaemonScenario.parse("session-cycle") == .sessionCycle)
@@ -471,5 +567,36 @@ struct FakeDaemonSessionCycleTests {
             daemon.handle(Request(operation: .status))[0].state.session?.remainingSeconds == 4200)
         _ = daemon.handle(Request(operation: .off))
         #expect(!daemon.handle(Request(operation: .status))[0].state.active)
+    }
+
+    @Test func socketAcknowledgementsReachTheObserver() throws {
+        let path = "/tmp/roost-\(UUID().uuidString.prefix(8)).sock"
+        let daemon = FakeDaemon(scenario: .sessionCycle)
+        let observed = AckRecorder()
+        daemon.observeAcknowledgements { observed.append($0) }
+        try daemon.startSocket(at: path)
+        defer { daemon.stopSocket() }
+        _ = try UnixSocketClient().exchange(
+            Request(operation: .ack, eventID: "started-0"), at: path)
+        _ = try UnixSocketClient().exchange(Request(operation: .status), at: path)
+        #expect(observed.values == ["started-0"])
+        #expect(daemon.acknowledgedEventIDs == ["started-0"])
+    }
+}
+
+private final class AckRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    func append(_ value: String) {
+        lock.lock()
+        recorded.append(value)
+        lock.unlock()
+    }
+
+    var values: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
     }
 }

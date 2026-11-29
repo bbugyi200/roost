@@ -185,10 +185,8 @@ hosting controller. First-run dismissal and the first successful session persist
 in `UserDefaults`; quitting is blocked while a session is active or ending.
 `Roost --render-gallery` draws those presenters through the same SwiftUI panel
 and `StatusItemArt` images used by the live app, writing `docs/gallery`.
-Notification IDs deduplicate per session and warning kind. The app acknowledges
-`started`, `warning`, and `ending` only after the notification center accepts the
-post and authorization is `authorized` or `provisional`, leaving the daemon's
-osascript fallback available otherwise.
+Notifications, acknowledgements, and the lid-close sound are described in
+[App notifications](#app-notifications).
 
 Additive v1 event details (all optional, so older clients and daemons continue to
 decode): `ending` includes `reason_code`, `reason`, and `sleep_expected`, computed
@@ -197,3 +195,57 @@ the recorded `sleep` outcome; `warning` includes `warning` (`deadline` or
 `battery_floor`), `battery_pct`, and `threshold_pct` (the floor plus warning gap
 for a battery warning). The CLI and app share the `StateSnapshot.isEndingSoon`
 predicate.
+
+## App notifications
+
+`Roost.app` turns the ackable `subscribe` events into `UNUserNotificationCenter`
+banners. It acknowledges an event only when its banner can reach the owner, so the
+daemon's osascript fallback fires exactly when the app cannot deliver.
+
+1. **Event.** roostd broadcasts `started`, `warning`, or `ending` with an `event_id` and
+   `need_ack`, then waits its budget: 1 s for `started` and `warning`; 3 s for `ending`,
+   or 1 s for critical-thermal, failsafe, and shutdown ends.
+2. **Plan.** The reducer's `NotificationPlanner` maps the event to a request id
+   `<TYPE>-<session_id>[-<warning kind>]`, a category, the `RoostCore.Copy` title and
+   body, the default sound, thread `roost`, and `userInfo {session_id, event_id}`. A
+   request id that is already pending or delivered never posts twice.
+3. **Post.** The app adds the request at once, off the main actor, then reads fresh
+   notification settings and feeds both results back to the reducer.
+4. **Ack.** The reducer sends `ack {event_id}` on a separate short connection only when
+   the add succeeded **and** authorization is `authorized` or `provisional`. A failed
+   add, `not_determined`, or `denied` never acks.
+5. **Fallback.** Without an ack inside the budget, roostd posts the same `Copy` text
+   through osascript in the owner's GUI session (attributed to Script Editor). A banner
+   is never lost, and once the app is authorized it is never duplicated. `ended` posts
+   nothing, because the STOP banner went out at `ending`.
+
+Categories and actions; every action request carries `origin: notification`:
+
+- `START`, for `started`: **+30 min** (`EXTEND_30`) sends `extend {by_s: 1800}`, and
+  **Stop** (`STOP`, destructive) sends `off {sleep: auto}`.
+- `WARN`, for `warning`: **+30 min** (`EXTEND_30`) sends `extend {by_s: 1800}`, **+1
+  hour** (`EXTEND_60`) sends `extend {by_s: 3600}`, and **Stop** (`STOP`) sends
+  `off {sleep: auto}`.
+- `STOP`, for `ending`: no actions.
+
+A click on a banner (the default action) activates the app and opens the popover at the
+status item; a dismissal does nothing. Panel buttons send their requests with
+`origin: menu` (**Stop & Sleep** sends `off {sleep: now}`). roostd resolves an `off`
+origin into the stop reason ("Stopped from a notification." or "Stopped from the menu
+bar."); `extend` ignores the origin.
+
+Notifications run only in the bundle context — `com.bbugyi.roost` launched from
+`Roost.app` — because `UNUserNotificationCenter` traps elsewhere. Outside it, every post
+reports failure, so the fallback fires. The delegate is set and the three categories are
+registered in `applicationWillFinishLaunching`, so a click that launches the app still
+arrives. `willPresent` shows the banner, list entry, and sound. Authorization is read at
+launch, on activation, on panel open, and after every post. Only the first-run card's
+**Allow notifications** button calls `requestAuthorization([.alert, .sound])`; nothing
+prompts on its own. `Roost --notification-status [--json]` prints
+`{schema_version: 1, bundle_id, authorization, alert_style, sound_enabled}` and exits
+without a status item, so it is safe while the app runs.
+
+A `lid` event during an active session plays the `Tink` system sound at the system
+volume when `lid_close_sound` is on, at most once per 10 s. The sound is loaded at
+launch; the first play in a process can stall briefly while CoreAudio warms up, and each
+play logs its duration.

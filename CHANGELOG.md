@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add Roost.app notifications. In the bundle context, the app registers the
+  `START`, `WARN`, and `STOP` categories and posts each planned banner. It
+  acknowledges an event only after the post succeeds with `authorized` or
+  `provisional` authorization, so the osascript fallback covers every other
+  case. Banner actions send `extend` or `off` with `origin: notification`, and
+  a click opens the panel. Only the first-run **Allow notifications** button
+  requests authorization. A `lid` event plays the `Tink` sound when
+  `lid_close_sound` is on. Add `Roost --notification-status [--json]`. The
+  `roost-fakedaemon` now prints `ack <event_id>` for each acknowledgement.
 - Fix `roost install` hanging forever on a Mac with a GUI session: the
   launchctl seam piped stdout and waited before reading it, so the
   `launchctl print gui/<uid>` domain probe (over 100 KB) filled the pipe and

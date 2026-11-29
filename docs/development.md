@@ -65,25 +65,51 @@ just remote-build mac
 ssh mac zsh -lc 'cd ~/.cache/roost/src/<sha> && .build/release/roostd probe --json'
 ```
 
-## Menu-bar shell dev loop
+## Menu-bar app dev loop
 
 Use a temporary socket and `roost-fakedaemon --scenario session-cycle`; never point a
 development app at the real daemon socket. Launch the staged `Roost.app` in the Mac's
 GUI session with `open -n --env ROOST_SOCKET=<socket> <staged>/Roost.app`. The fake
-streams state, start, warning, lid, ending, and end events every five seconds. Stop the
-fake for more than ten seconds, then restart it on the same socket to check the problem
-badge, reconnect backoff, and recovery. Inspect the app log with:
+streams state, start, warning, lid, ending, and end events every five seconds, and
+prints one `ack <event_id>` line on stdout for each acknowledgement it receives. Stop
+the fake for more than ten seconds, then restart it on the same socket to check the
+problem badge, reconnect backoff, and recovery. Inspect the app log with:
 
 ```sh
-log show --last 3m --style compact \
+/usr/bin/log show --info --last 3m --style compact \
   --predicate 'subsystem == "com.bbugyi.roost" && category == "app"'
 ```
 
-The app logs each received event and request, connection changes, and entry into or exit
-from the problem state. The first-run card is available on first launch; its dismissal
-and the first successful session are kept in `UserDefaults`. The panel hosting controller
-is released when the transient popover closes. Quit after the fake reports an off state;
-while its snapshot says a session is active or ending, the app ignores Quit.
+Use `/usr/bin/log`: in zsh, `log` is a builtin. The app logs at info level, so `--info`
+is required. It logs each received event and request, connection changes, entry into
+or exit from the problem state, notification category registration, the authorization
+status, each `posting notification <id>` and its `added=… authorization=…` result,
+each `acknowledging daemon event <id>`, and each lid sound with its duration.
+
+Development runs never request notification authorization. Only a human click on the
+first-run card's **Allow notifications** button does that. So an unauthorized
+dev loop must show every START, WARN, and STOP post attempted and **zero** acks, in both
+the app log and the fake's stdout; the daemon's osascript fallback covers delivery.
+With `lid_close_sound` on, which is the default, each fake `lid` event plays the `Tink`
+sound.
+
+`Roost.app/Contents/MacOS/Roost --notification-status [--json]` prints the bundle's
+notification settings (`schema_version`, `bundle_id`, `authorization`,
+`alert_style`, `sound_enabled`) and exits. It works over SSH and while the app runs.
+Outside the bundle it refuses, because `UNUserNotificationCenter` traps there.
+
+The first-run card is available on first launch. Its dismissal and the first successful
+session are kept in `UserDefaults` (`com.bbugyi.roost`, key `roost.firstRunDone`).
+Because a session-cycle start counts as a successful session, reset the key after a dev
+loop, so the installed app still shows the card:
+
+```sh
+ssh mac defaults delete com.bbugyi.roost roost.firstRunDone
+```
+
+The panel hosting controller is released when the transient popover closes. Quit after
+the fake reports an off state; while its snapshot says a session is active or ending,
+the app ignores Quit.
 
 ## Bundling
 

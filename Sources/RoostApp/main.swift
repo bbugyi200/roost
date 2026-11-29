@@ -37,6 +37,9 @@ private enum AppEntrypoint {
             print(RoostCore.version)
             return
         }
+        if arguments.first == "--notification-status" {
+            exit(printNotificationStatus(arguments: Array(arguments.dropFirst())))
+        }
         if let argument = arguments.first {
             fputs("Roost: unknown option `\(argument)`\n", stderr)
             exit(2)
@@ -57,6 +60,34 @@ private enum AppEntrypoint {
         application.delegate = delegate
         application.run()
     }
+
+    /// `Roost --notification-status [--json]`: print the system's notification settings
+    /// for the bundle and exit. It needs the bundle context and never starts the app.
+    private static func printNotificationStatus(arguments: [String]) -> Int32 {
+        let json: Bool
+        switch arguments {
+        case []: json = false
+        case ["--json"]: json = true
+        default:
+            fputs(Copy.App.notificationStatusUsage + "\n", stderr)
+            return 2
+        }
+        guard NotificationContext.isAvailable else {
+            fputs(Copy.App.notificationStatusNeedsBundle + "\n", stderr)
+            return 1
+        }
+        guard let report = NotificationBridge.statusReport(timeout: 5) else {
+            fputs(Copy.App.notificationStatusTimedOut + "\n", stderr)
+            return 1
+        }
+        do {
+            print(json ? try report.jsonText() : report.humanText(), terminator: "")
+        } catch {
+            fputs("Roost: \(error)\n", stderr)
+            return 1
+        }
+        return 0
+    }
 }
 
 @MainActor
@@ -69,6 +100,9 @@ final class LiveAppModel {
     var onStateChange: (() -> Void)?
     var onOpenPanel: (() -> Void)?
     var onClosePanel: (() -> Void)?
+    /// Nil outside the app bundle; posts then fail, so the daemon's fallback fires.
+    var notifications: NotificationBridge?
+    private let lidSound = LidSoundPlayer()
 
     private let socketPath: String
     private let defaults: UserDefaults
@@ -92,6 +126,7 @@ final class LiveAppModel {
 
     func launch() {
         let configuration = loadConfiguration()
+        if configuration.config.lidCloseSound { lidSound.preload() }
         let firstRunDone = defaults.bool(forKey: Self.firstRunDefaultsKey)
         send(
             .launch(
@@ -140,6 +175,17 @@ final class LiveAppModel {
         }
         execute(result.1)
         onStateChange?()
+    }
+
+    /// Feeds the current notification authorization to the reducer.
+    func refreshAuthorization() {
+        guard let notifications else { return }
+        notifications.readAuthorization { [weak self] authorization in
+            guard let self, self.state.authorization != authorization else { return }
+            appLogger.info(
+                "notification authorization: \(authorization.rawValue, privacy: .public)")
+            self.send(.authorizationChanged(authorization))
+        }
     }
 
     func stopTimers() {
@@ -206,14 +252,12 @@ final class LiveAppModel {
                     sendRequest(request)
                 }
             case .post(let plan):
-                appLogger.info(
-                    "notification unavailable in shell phase; not posting \(plan.identifier, privacy: .public)"
-                )
-                send(.notificationPosted(identifier: plan.identifier, success: false))
+                post(plan)
             case .ack(let eventID):
+                appLogger.info("acknowledging daemon event \(eventID, privacy: .public)")
                 sendRequest(Request(operation: .ack, eventID: eventID))
             case .playLidSound:
-                appLogger.info("lid sound is not enabled in the shell phase")
+                lidSound.play()
             case .scheduleReconnect(let delay):
                 scheduleReconnect(after: delay)
             case .openPanel:
@@ -221,12 +265,48 @@ final class LiveAppModel {
             case .closePanel:
                 onClosePanel?()
             case .requestAuthorization:
-                appLogger.info("notification authorization is deferred to the notify phase")
+                requestAuthorization()
             case .fetchLog(let limit):
                 sendRequest(Request(operation: .log, limit: limit))
             case .persistFirstRunDone:
                 defaults.set(true, forKey: Self.firstRunDefaultsKey)
             }
+        }
+    }
+
+    private func post(_ plan: NotificationPlan) {
+        guard let notifications else {
+            appLogger.info(
+                "notifications unavailable; not posting \(plan.identifier, privacy: .public)")
+            send(.notificationPosted(identifier: plan.identifier, success: false))
+            return
+        }
+        appLogger.info(
+            "posting notification \(plan.identifier, privacy: .public) category \(plan.category.rawValue, privacy: .public)"
+        )
+        notifications.post(plan) { [weak self] result in
+            let error = result.error ?? "none"
+            appLogger.info(
+                "notification \(plan.identifier, privacy: .public) added=\(result.added, privacy: .public) authorization=\(result.authorization.rawValue, privacy: .public) error=\(error, privacy: .public)"
+            )
+            guard let self else { return }
+            if self.state.authorization != result.authorization {
+                self.send(.authorizationChanged(result.authorization))
+            }
+            self.send(.notificationPosted(identifier: plan.identifier, success: result.added))
+        }
+    }
+
+    private func requestAuthorization() {
+        guard let notifications else {
+            appLogger.notice("notification authorization unavailable outside the app bundle")
+            return
+        }
+        appLogger.notice("requesting notification authorization")
+        notifications.requestAuthorization { [weak self] authorization in
+            appLogger.notice(
+                "notification authorization: \(authorization.rawValue, privacy: .public)")
+            self?.send(.authorizationChanged(authorization))
         }
     }
 
@@ -332,6 +412,7 @@ final class LiveAppModel {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let model = LiveAppModel()
+    private let notifications = NotificationBridge.makeIfAvailable()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var keyboardMonitor: Any?
@@ -343,11 +424,24 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         model.onStateChange = { [weak self] in self?.refreshStatusItem() }
         model.onOpenPanel = { [weak self] in self?.showPopover() }
         model.onClosePanel = { [weak self] in self?.closePopover() }
+        model.notifications = notifications
+        notifications?.onAction = { [weak self] action in
+            self?.handleNotificationAction(action)
+        }
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        notifications?.install()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         createStatusItem()
         model.launch()
+        model.refreshAuthorization()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshAuthorization()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -432,6 +526,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         }
     }
 
+    private func handleNotificationAction(_ action: AppNotificationAction) {
+        if action == .open { NSApp.activate() }
+        model.send(.notificationAction(action))
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         model.send(.userAction(.togglePanel))
     }
@@ -440,6 +539,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         guard let button = statusItem?.button else { return }
         if popover?.isShown == true { return }
         model.reloadConfiguration()
+        model.refreshAuthorization()
 
         let panel = popover ?? NSPopover()
         panel.behavior = .transient

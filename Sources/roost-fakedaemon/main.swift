@@ -40,6 +40,10 @@ while cursor < arguments.count {
 
 guard let scenario = FakeDaemonScenario.parse(scenarioName) else { usage() }
 let daemon = FakeDaemon(scenario: scenario)
+// One unbuffered `ack <event_id>` line per acknowledgement, so dev loops can count acks.
+daemon.observeAcknowledgements { eventID in
+    FileHandle.standardOutput.write(Data("ack \(eventID)\n".utf8))
+}
 do {
     try daemon.startSocket(at: socketPath)
     print("roost-fakedaemon listening at \(socketPath) (scenario: \(scenarioName))")

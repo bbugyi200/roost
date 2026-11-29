@@ -74,9 +74,9 @@ public enum AppDurationChoice: String, CaseIterable, Equatable, Sendable {
     }
 }
 
-public enum NotificationAuthorization: Equatable, Sendable {
+public enum NotificationAuthorization: String, Codable, Equatable, Sendable {
     case unknown
-    case notDetermined
+    case notDetermined = "not_determined"
     case denied
     case authorized
     case provisional
@@ -557,15 +557,8 @@ public enum NotificationPlanner {
         guard let session = snapshot?.session else { return nil }
         let sessionID = session.id
         let eventID = event.eventID
-        let startActions = [
-            NotificationAction(identifier: "EXTEND_30", title: Copy.App.extendThirty),
-            NotificationAction(identifier: "STOP", title: Copy.App.stop, destructive: true),
-        ]
-        let warningActions = [
-            NotificationAction(identifier: "EXTEND_30", title: Copy.App.extendThirty),
-            NotificationAction(identifier: "EXTEND_60", title: Copy.App.extendSixty),
-            NotificationAction(identifier: "STOP", title: Copy.App.stop),
-        ]
+        let startActions = actions(for: .start)
+        let warningActions = actions(for: .warning)
         switch event.type {
         case .started:
             let endsAt =
