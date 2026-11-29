@@ -144,7 +144,8 @@ restore_search_list() {
         orig=()
         while IFS= read -r line; do
             [ -n "$line" ] || continue
-            orig=("${orig[@]}" "$line")
+            # Index assignment: "${arr[@]}" append trips set -u on bash 3.2.
+            orig[${#orig[@]}]="$line"
         done < "$SAVED_SEARCH_LIST"
         # Empty-array expansion trips set -u on bash 3.2, so branch on the count.
         if [ "${#orig[@]}" -gt 0 ]; then
@@ -164,7 +165,8 @@ if [ "$WANT" = "local" ]; then
     while IFS= read -r line; do
         path="$(printf '%s' "$line" | sed 's/^ *"//;s/" *$//')"
         [ -n "$path" ] || continue
-        cur=("${cur[@]}" "$path")
+        # Index assignment: "${arr[@]}" append trips set -u on bash 3.2.
+        cur[${#cur[@]}]="$path"
         printf '%s\n' "$path" >> "$SAVED_SEARCH_LIST"
     done <<EOF
 $(security list-keychains -d user 2>/dev/null || true)
