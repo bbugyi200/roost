@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix `roost status --watch` to print each frame as it arrives instead of
+  only after the stream ends.
 - Add the macOS `e2e.yml` CI job and `scripts/e2e.sh`: install the release
   build, then exercise on, extend, kill -9 resume, SIGSTOP failsafe recovery,
   off with no forced sleep, and uninstall, with the measured failsafe seconds

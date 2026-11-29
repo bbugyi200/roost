@@ -35,6 +35,7 @@ public struct CLIInvocation: Sendable {
     public var configPath: String?
     public var configExists: Bool?
     public var installEnvironment: InstallEnvironment?
+    public var stdoutSink: (@Sendable (String) -> Void)?
 
     public init(
         arguments: [String],
@@ -49,7 +50,8 @@ public struct CLIInvocation: Sendable {
         config: Config? = nil,
         configPath: String? = nil,
         configExists: Bool? = nil,
-        installEnvironment: InstallEnvironment? = nil
+        installEnvironment: InstallEnvironment? = nil,
+        stdoutSink: (@Sendable (String) -> Void)? = nil
     ) {
         self.arguments = arguments
         self.environment = environment
@@ -64,6 +66,7 @@ public struct CLIInvocation: Sendable {
         self.configPath = configPath
         self.configExists = configExists
         self.installEnvironment = installEnvironment
+        self.stdoutSink = stdoutSink
     }
 }
 
@@ -82,6 +85,7 @@ struct CLIContext: Sendable {
     var socketPath: String
     var install: InstallEnvironment
     var usesInjectedInstallConfig: Bool
+    var stdoutSink: (@Sendable (String) -> Void)?
 }
 
 /// ArgumentParser command tree, renderers, and the install planner.
@@ -91,7 +95,11 @@ public enum RoostCLI {
     /// Entry point for the `roost` executable.
     public static func run() {
         let result = execute(
-            CLIInvocation(arguments: Array(CommandLine.arguments.dropFirst())))
+            CLIInvocation(
+                arguments: Array(CommandLine.arguments.dropFirst()),
+                stdoutSink: { text in
+                    FileHandle.standardOutput.write(Data(text.utf8))
+                }))
         if !result.stdout.isEmpty {
             FileHandle.standardOutput.write(Data(result.stdout.utf8))
         }
@@ -152,7 +160,8 @@ public enum RoostCLI {
             configExists: loaded.exists,
             socketPath: socketPath,
             install: install,
-            usesInjectedInstallConfig: invocation.config != nil
+            usesInjectedInstallConfig: invocation.config != nil,
+            stdoutSink: invocation.stdoutSink
         )
     }
 

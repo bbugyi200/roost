@@ -69,9 +69,11 @@ honored. Pipes never get ANSI unless `--color always` is set.
 
 Exit codes: `0` success, `1` operational failure or refusal, `2` usage.
 
-`status --watch` streams until the daemon closes the connection or goes
-silent: silence longer than 15 s exits 1. Identical consecutive states print
-once. A `problem` snapshot gains a red `✗ <message>` / `→ <hint>` footer.
+`status --watch` prints each frame as soon as it arrives: in place on a TTY,
+one compact line per change when piped. It streams until the daemon closes
+the connection or goes silent: silence longer than 15 s exits 1. Ctrl-C
+stops the watch. Identical consecutive states print once. A `problem`
+snapshot gains a red `✗ <message>` / `→ <hint>` footer.
 
 When the daemon socket is missing, the CLI prints:
 

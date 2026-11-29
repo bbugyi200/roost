@@ -134,26 +134,15 @@ struct RoostCLITests {
     }
 
     @Test func watchDeduplicatesIdenticalStates() {
-        let on = StateSnapshot(
-            active: true,
-            session: SessionSnapshot(
-                id: "s1", endsAt: "2026-11-27T21:32:00Z", remainingSeconds: 6120,
-                floorPercent: 20, origin: "cli", maxEndsAt: "2026-11-28T02:50:00Z"),
-            battery: BatterySnapshot(percent: 61),
-            lid: "closed",
-            thermal: "nominal"
-        )
-        let off = StateSnapshot(
-            battery: BatterySnapshot(percent: 61), lid: "open", thermal: "nominal")
         let repeated = watch(
             ["status", "--watch", "--color", "never"],
-            script: [Response(id: "a", state: on), Response(id: "b", state: on)]
+            script: [Response(id: "a", state: onState), Response(id: "b", state: onState)]
         )
         #expect(repeated.exitCode == 0)
         #expect(repeated.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 1)
         let changed = watch(
             ["status", "--watch", "--color", "never"],
-            script: [Response(id: "a", state: on), Response(id: "b", state: off)]
+            script: [Response(id: "a", state: onState), Response(id: "b", state: offState)]
         )
         #expect(changed.exitCode == 0)
         #expect(changed.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 2)
@@ -176,6 +165,67 @@ struct RoostCLITests {
             ))
         #expect(result.exitCode == 1)
         #expect(result.stdout.contains("timed out"))
+    }
+
+    @Test func watchSinkEmitsPipedFramesBeforeTheNextResponse() {
+        let box = SinkBox()
+        let client = StreamingScriptClient(script: [
+            Response(id: "a", state: onState), Response(id: "b", state: offState),
+        ]) { _ in
+            box.snapshot()
+        }
+        let result = watch(
+            ["status", "--watch", "--color", "never"],
+            client: client,
+            sink: box.append
+        )
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.isEmpty)
+        let beforeSecond = box.snapshots.first ?? ""
+        #expect(beforeSecond.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 1)
+        #expect(box.text.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 2)
+    }
+
+    @Test func watchSinkClearsTheTTYBetweenFrames() {
+        let box = SinkBox()
+        let client = StreamingScriptClient(script: [
+            Response(id: "a", state: onState), Response(id: "b", state: offState),
+        ]) { _ in
+            box.snapshot()
+        }
+        let result = watch(
+            ["status", "--watch", "--color", "never"],
+            client: client,
+            tty: true,
+            sink: box.append
+        )
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.isEmpty)
+        let chunks = box.chunks
+        #expect(chunks.count == 2)
+        #expect(chunks[1].hasPrefix("\u{001B}[H\u{001B}[J"))
+    }
+
+    @Test func watchSinkKeepsTheFirstFrameWhenTheStreamTimesOut() {
+        let box = SinkBox()
+        let result = RoostCLI.execute(
+            CLIInvocation(
+                arguments: ["status", "--watch", "--color", "never"],
+                environment: [:],
+                now: now,
+                locale: locale,
+                timeZone: timeZone,
+                stdoutIsTTY: false,
+                terminalWidth: 80,
+                client: TimeoutAfterOneClient(frame: Response(id: "a", state: onState)),
+                config: Config(),
+                configPath: "/tmp/roost-test.toml",
+                configExists: false,
+                stdoutSink: box.append
+            ))
+        #expect(result.exitCode == 1)
+        #expect(result.stdout.contains("timed out"))
+        #expect(box.text.components(separatedBy: "\n").filter { !$0.isEmpty }.count == 1)
     }
 
     @Test func versionAndCompletionAndConfigPath() {
@@ -233,7 +283,33 @@ struct RoostCLITests {
         #expect(result.stdout.contains("sudo roost install"))
     }
 
+    private var onState: StateSnapshot {
+        StateSnapshot(
+            active: true,
+            session: SessionSnapshot(
+                id: "s1", endsAt: "2026-11-27T21:32:00Z", remainingSeconds: 6120,
+                floorPercent: 20, origin: "cli", maxEndsAt: "2026-11-28T02:50:00Z"),
+            battery: BatterySnapshot(percent: 61),
+            lid: "closed",
+            thermal: "nominal"
+        )
+    }
+
+    private var offState: StateSnapshot {
+        StateSnapshot(
+            battery: BatterySnapshot(percent: 61), lid: "open", thermal: "nominal")
+    }
+
     private func watch(_ arguments: [String], script: [Response]) -> CLIResult {
+        watch(arguments, client: ScriptClient(script: script))
+    }
+
+    private func watch(
+        _ arguments: [String],
+        client: any DaemonClient,
+        tty: Bool = false,
+        sink: (@Sendable (String) -> Void)? = nil
+    ) -> CLIResult {
         RoostCLI.execute(
             CLIInvocation(
                 arguments: arguments,
@@ -241,12 +317,13 @@ struct RoostCLITests {
                 now: now,
                 locale: locale,
                 timeZone: timeZone,
-                stdoutIsTTY: false,
+                stdoutIsTTY: tty,
                 terminalWidth: 80,
-                client: ScriptClient(script: script),
+                client: client,
                 config: Config(),
                 configPath: "/tmp/roost-test.toml",
-                configExists: false
+                configExists: false,
+                stdoutSink: sink
             ))
     }
 
@@ -358,6 +435,95 @@ private struct ScriptClient: DaemonClient {
         for response in script {
             if !onResponse(response) { break }
         }
+    }
+}
+
+private final class SinkBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    private var storedSnapshots: [String] = []
+
+    var text: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored.joined()
+    }
+
+    var chunks: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+
+    var snapshots: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedSnapshots
+    }
+
+    func append(_ text: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        stored.append(text)
+    }
+
+    func snapshot() {
+        lock.lock()
+        defer { lock.unlock() }
+        storedSnapshots.append(stored.joined())
+    }
+}
+
+private final class StreamingScriptClient: DaemonClient, @unchecked Sendable {
+    let script: [Response]
+    let beforeNext: @Sendable (Int) -> Void
+
+    init(script: [Response], beforeNext: @escaping @Sendable (Int) -> Void) {
+        self.script = script
+        self.beforeNext = beforeNext
+    }
+
+    func send(_ request: Request) throws -> Response {
+        guard let first = script.first else { throw CLIClientError.emptyResponse }
+        _ = request
+        return first
+    }
+
+    func subscribe(_ request: Request) throws -> [Response] {
+        _ = request
+        return script
+    }
+
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        _ = request
+        for (index, response) in script.enumerated() {
+            if index > 0 { beforeNext(index) }
+            if !onResponse(response) { break }
+        }
+    }
+}
+
+private struct TimeoutAfterOneClient: DaemonClient {
+    let frame: Response
+
+    func send(_ request: Request) throws -> Response {
+        _ = request
+        return frame
+    }
+
+    func subscribe(_ request: Request) throws -> [Response] {
+        _ = request
+        return [frame]
+    }
+
+    func stream(
+        _ request: Request, onResponse: @escaping @Sendable (Response) -> Bool
+    ) throws {
+        _ = request
+        _ = onResponse(frame)
+        throw CLIClientError.transport("Unix socket stream timed out.")
     }
 }
 

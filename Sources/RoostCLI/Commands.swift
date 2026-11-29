@@ -76,7 +76,7 @@ struct Status: ParsableCommand, RoostAction {
         let stderr = verboseLog(globals, context, operation: "subscribe")
         let json = jsonOptions.json
         let tty = context.stdoutIsTTY
-        let accumulator = WatchAccumulator()
+        let accumulator = WatchAccumulator(emit: context.stdoutSink)
         do {
             try context.client.stream(Request(operation: .subscribe)) { response in
                 accumulator.append(response, json: json, tty: tty, render: render)
@@ -437,6 +437,11 @@ private final class WatchAccumulator: @unchecked Sendable {
     var frames = 0
     var failed = false
     private var last = ""
+    private let emit: (@Sendable (String) -> Void)?
+
+    init(emit: (@Sendable (String) -> Void)? = nil) {
+        self.emit = emit
+    }
 
     func append(_ response: Response, json: Bool, tty: Bool, render: RenderContext) {
         frames += 1
@@ -444,8 +449,7 @@ private final class WatchAccumulator: @unchecked Sendable {
         if tty {
             let body = Renderer.status(response.state, context: render)
             if body != last {
-                if frames > 1 { stdout += "\u{001B}[H\u{001B}[J" }
-                stdout += body
+                write(frames > 1 ? "\u{001B}[H\u{001B}[J" + body : body)
                 last = body
             }
             return
@@ -462,8 +466,16 @@ private final class WatchAccumulator: @unchecked Sendable {
             frame = line.hasSuffix("\n") ? line : line + "\n"
         }
         if frame != last {
-            stdout += frame
+            write(frame)
             last = frame
+        }
+    }
+
+    private func write(_ text: String) {
+        if let emit {
+            emit(text)
+        } else {
+            stdout += text
         }
     }
 }
