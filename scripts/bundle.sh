@@ -146,7 +146,12 @@ restore_search_list() {
             [ -n "$line" ] || continue
             orig=("${orig[@]}" "$line")
         done < "$SAVED_SEARCH_LIST"
-        security list-keychains -d user -s "${orig[@]}" 2>/dev/null || true
+        # Empty-array expansion trips set -u on bash 3.2, so branch on the count.
+        if [ "${#orig[@]}" -gt 0 ]; then
+            security list-keychains -d user -s "${orig[@]}" 2>/dev/null || true
+        else
+            security list-keychains -d user -s 2>/dev/null || true
+        fi
         rm -f "$SAVED_SEARCH_LIST"
         SAVED_SEARCH_LIST=""
     fi
@@ -164,8 +169,14 @@ if [ "$WANT" = "local" ]; then
     done <<EOF
 $(security list-keychains -d user 2>/dev/null || true)
 EOF
-    security list-keychains -d user -s "$KEYCHAIN" "${cur[@]}" 2>/dev/null \
-        || fail "cannot stage signing keychain in search list"
+    # Empty-array expansion trips set -u on bash 3.2, so branch on the count.
+    if [ "${#cur[@]}" -gt 0 ]; then
+        security list-keychains -d user -s "$KEYCHAIN" "${cur[@]}" 2>/dev/null \
+            || fail "cannot stage signing keychain in search list"
+    else
+        security list-keychains -d user -s "$KEYCHAIN" 2>/dev/null \
+            || fail "cannot stage signing keychain in search list"
+    fi
     codesign --force --sign "$IDENT_SHA" "$DEST" || fail "codesign (Roost Local) failed"
     restore_search_list
     trap - EXIT
