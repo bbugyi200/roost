@@ -465,24 +465,25 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
             let monitoredEvent = MonitoredEvent(value: event)
-            MainActor.assumeIsolated { () -> NSEvent? in
+            let consumesEvent = MainActor.assumeIsolated { () -> Bool in
                 let event = monitoredEvent.value
-                guard let self, self.popover?.isShown == true else { return event }
+                guard let self, self.popover?.isShown == true else { return false }
                 let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 if modifiers.contains(.command), event.charactersIgnoringModifiers == "." {
                     self.model.send(.userAction(.keyboard(.commandPeriod)))
-                    return nil
+                    return true
                 }
                 if event.keyCode == 53 {
                     self.model.send(.userAction(.keyboard(.escape)))
-                    return nil
+                    return true
                 }
                 if event.keyCode == 36 || event.keyCode == 76 {
                     self.model.send(.userAction(.keyboard(.return)))
-                    return nil
+                    return true
                 }
-                return event
+                return false
             }
+            return consumesEvent ? nil : event
         }
     }
 
