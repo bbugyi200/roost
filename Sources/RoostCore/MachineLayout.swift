@@ -4,6 +4,7 @@ import Foundation
 public struct MachineLayout: Equatable, Sendable {
     public static let roostdLabel = "com.bbugyi.roostd"
     public static let failsafeLabel = "com.bbugyi.roost-failsafe"
+    public static let appLabel = "com.bbugyi.roost"
 
     public static let production = MachineLayout(
         root: URL(fileURLWithPath: "/", isDirectory: true))
@@ -80,6 +81,38 @@ public struct MachineLayout: Equatable, Sendable {
 
     public var appURL: URL {
         join("Applications", "Roost.app", isDirectory: true)
+    }
+
+    public var appStagingURL: URL {
+        join("Applications", ".Roost.app.new", isDirectory: true)
+    }
+
+    public var appBackupURL: URL {
+        join("Applications", ".Roost.app.old", isDirectory: true)
+    }
+
+    public var appExecutablePath: String {
+        appURL.appendingPathComponent("Contents").appendingPathComponent("MacOS")
+            .appendingPathComponent("Roost", isDirectory: false).path
+    }
+
+    /// The owner's LaunchAgent plist. Takes the owner's home directory because
+    /// `~owner` lives outside the install root tests override.
+    public func agentPlistPath(homeDirectory: String) -> String {
+        URL(fileURLWithPath: homeDirectory, isDirectory: true)
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("LaunchAgents", isDirectory: true)
+            .appendingPathComponent("\(Self.appLabel).plist", isDirectory: false).path
+    }
+
+    public func agentPlistDirectory(homeDirectory: String) -> String {
+        URL(fileURLWithPath: homeDirectory, isDirectory: true)
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("LaunchAgents", isDirectory: true).path
+    }
+
+    public static func guiDomain(uid: UInt32) -> String {
+        "gui/\(uid)"
     }
 
     public static let rootUID: UInt32 = 0

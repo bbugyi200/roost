@@ -1,4 +1,4 @@
- ✓ roost install plan · 5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0
+ ✓ roost install plan · bb832fea18d22ba8ac131a0caab97f07058f4b915164b33e63def3cf142467ac
    write     /usr/local/bin/roost  0755 root:wheel
    write     /usr/local/libexec/roost/roostd  0755 root:wheel
    write     /Library/LaunchDaemons/com.bbugyi.roostd.plist  0644 root:wheel
@@ -7,8 +7,12 @@
             max_duration  8h
             min_floor  10%
             owner_uid  501
+   replace_bundle /Applications/Roost.app
+   write     /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist  0644 501:20
    bootstrap com.bbugyi.roostd  /Library/LaunchDaemons/com.bbugyi.roostd.plist
    kickstart com.bbugyi.roostd
    bootstrap com.bbugyi.roost-failsafe  /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist
    kickstart com.bbugyi.roost-failsafe
-   → sudo /from/roost install --yes --expect-plan 5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0 --from /from --owner 501
+   bootstrap com.bbugyi.roost  /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist  gui/501
+   kickstart com.bbugyi.roost  gui/501
+   → sudo /from/roost install --yes --expect-plan bb832fea18d22ba8ac131a0caab97f07058f4b915164b33e63def3cf142467ac --from /from --owner 501

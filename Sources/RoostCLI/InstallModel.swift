@@ -12,17 +12,26 @@ public enum InstallActionKind: String, Codable, Sendable {
     case bootout
     case bootstrap
     case kickstart
+    case replaceBundle = "replace_bundle"
 }
 
 public struct InstallAction: Equatable, Sendable {
     public var kind: InstallActionKind
     public var path: String?
     public var label: String?
+    /// launchd domain for bootout/bootstrap/kickstart. `nil` means the system
+    /// domain and keeps the historical encoding, so system-only plan hashes
+    /// stay stable.
+    public var domain: String?
 
-    public init(kind: InstallActionKind, path: String? = nil, label: String? = nil) {
+    public init(
+        kind: InstallActionKind, path: String? = nil, label: String? = nil,
+        domain: String? = nil
+    ) {
         self.kind = kind
         self.path = path
         self.label = label
+        self.domain = domain
     }
 
     public static func write(_ path: String) -> InstallAction {
@@ -33,16 +42,22 @@ public struct InstallAction: Equatable, Sendable {
         InstallAction(kind: .remove, path: path)
     }
 
-    public static func bootout(_ label: String) -> InstallAction {
-        InstallAction(kind: .bootout, label: label)
+    public static func bootout(_ label: String, domain: String? = nil) -> InstallAction {
+        InstallAction(kind: .bootout, label: label, domain: domain)
     }
 
-    public static func bootstrap(label: String, plist: String) -> InstallAction {
-        InstallAction(kind: .bootstrap, path: plist, label: label)
+    public static func bootstrap(
+        label: String, plist: String, domain: String? = nil
+    ) -> InstallAction {
+        InstallAction(kind: .bootstrap, path: plist, label: label, domain: domain)
     }
 
-    public static func kickstart(_ label: String) -> InstallAction {
-        InstallAction(kind: .kickstart, label: label)
+    public static func kickstart(_ label: String, domain: String? = nil) -> InstallAction {
+        InstallAction(kind: .kickstart, label: label, domain: domain)
+    }
+
+    public static func replaceBundle(_ path: String) -> InstallAction {
+        InstallAction(kind: .replaceBundle, path: path)
     }
 }
 
@@ -107,6 +122,15 @@ public struct InstallJob: Equatable, Sendable {
     public var label: String
     public var plistPath: String
     public var binaryPath: String
+    /// launchd domain. `nil` means the system domain.
+    public var domain: String?
+
+    public init(label: String, plistPath: String, binaryPath: String, domain: String? = nil) {
+        self.label = label
+        self.plistPath = plistPath
+        self.binaryPath = binaryPath
+        self.domain = domain
+    }
 }
 
 public struct InstallPlan: Equatable, Sendable {
@@ -118,8 +142,58 @@ public struct InstallPlan: Equatable, Sendable {
     public var policy: PolicyFile
     public var observedPolicy: PolicyFile?
     public var fromDirectory: String
+    /// True when the owner is root and the app half was skipped entirely.
+    public var appSkipped: Bool
+    /// The owner's `gui/<uid>` domain for the LaunchAgent, when planned.
+    public var agentDomain: String?
+    public var agentPlistPath: String?
+    public var appPath: String?
+    /// True when the agent needs (re)loading but no `gui/<uid>` domain exists:
+    /// launchd loads it at the next login instead.
+    public var agentNextLogin: Bool
 
     public var converged: Bool { actions.isEmpty }
+}
+
+/// Portable input for the app half of the plan.
+public struct InstallAppContext: Equatable, Sendable {
+    /// Desired `/Applications/Roost.app/...` files, mapped from `--from`.
+    public var appFiles: [DesiredFile]
+    /// Installed absolute paths under `Roost.app` with no desired counterpart.
+    public var appExtraPaths: [String]
+    /// Desired agent plist, or `nil` when the app half is skipped.
+    public var agentPlist: DesiredFile?
+    public var agentPlistObserved: ObservedFile?
+    public var agentLoaded: Bool
+    public var guiAvailable: Bool
+    /// Whether `/Applications/Roost.app` exists on disk (uninstall only).
+    public var appInstalled: Bool
+    /// True when the owner is root: no app files, no agent.
+    public var skipped: Bool
+
+    public init(
+        appFiles: [DesiredFile] = [],
+        appExtraPaths: [String] = [],
+        agentPlist: DesiredFile? = nil,
+        agentPlistObserved: ObservedFile? = nil,
+        agentLoaded: Bool = false,
+        guiAvailable: Bool = false,
+        appInstalled: Bool = false,
+        skipped: Bool = false
+    ) {
+        self.appFiles = appFiles
+        self.appExtraPaths = appExtraPaths
+        self.agentPlist = agentPlist
+        self.agentPlistObserved = agentPlistObserved
+        self.agentLoaded = agentLoaded
+        self.guiAvailable = guiAvailable
+        self.appInstalled = appInstalled
+        self.skipped = skipped
+    }
+
+    public static var skippedApp: InstallAppContext {
+        InstallAppContext(skipped: true)
+    }
 }
 
 enum InstallPlanner {
@@ -134,6 +208,16 @@ enum InstallPlanner {
                 plistPath: layout.failsafePlistURL.path,
                 binaryPath: layout.daemonBinaryURL.path),
         ]
+    }
+
+    static func agentJob(
+        layout _: MachineLayout, plistPath: String, ownerUID: UInt32
+    ) -> InstallJob {
+        InstallJob(
+            label: MachineLayout.appLabel,
+            plistPath: plistPath,
+            binaryPath: "",
+            domain: MachineLayout.guiDomain(uid: ownerUID))
     }
 
     static func desiredFiles(
@@ -165,6 +249,37 @@ enum InstallPlanner {
         ]
     }
 
+    /// Maps every file under `--from/Roost.app` onto `/Applications/Roost.app`
+    /// as root:wheel: 0755 for executables, 0644 for everything else. Bytes are
+    /// copied exactly so the signature survives.
+    static func desiredAppFiles(
+        layout: MachineLayout, appFiles: [AppBundleFile]
+    ) -> [DesiredFile] {
+        let root = MachineLayout.rootUID
+        let wheel = MachineLayout.wheelGID
+        let base = layout.appURL.path
+        return appFiles.map { file in
+            DesiredFile(
+                path: base + "/" + file.relativePath,
+                contents: file.contents,
+                mode: file.isExecutable ? MachineLayout.binaryMode : MachineLayout.plistMode,
+                uid: root,
+                gid: wheel)
+        }
+    }
+
+    static func desiredAgentPlist(
+        layout _: MachineLayout, plistPath: String, ownerUID: UInt32, ownerGID: UInt32,
+        executablePath: String
+    ) -> DesiredFile {
+        DesiredFile(
+            path: plistPath,
+            contents: Data(LaunchdPlist.agent(executablePath: executablePath).utf8),
+            mode: MachineLayout.plistMode,
+            uid: ownerUID,
+            gid: ownerGID)
+    }
+
     static func plan(
         kind: InstallKind,
         desired: [DesiredFile],
@@ -173,25 +288,51 @@ enum InstallPlanner {
         layout: MachineLayout,
         ownerUID: UInt32,
         policy: PolicyFile,
-        fromDirectory: String
+        fromDirectory: String,
+        app: InstallAppContext = .skippedApp
     ) -> InstallPlan {
         let jobs = jobs(layout: layout)
-        let actions: [InstallAction]
         let files: [DesiredFile]
+        let actions: [InstallAction]
+        let replace =
+            kind == .install && !app.skipped
+            ? bundleNeedsReplace(app, observed: observed) : false
+        let plistWrite: Bool = {
+            guard kind == .install, let plist = app.agentPlist else { return false }
+            return needsWrite(plist, observed: app.agentPlistObserved)
+        }()
         switch kind {
         case .install:
-            files = desired
+            files = desired + app.appFiles + (app.agentPlist.map { [$0] } ?? [])
             actions = installActions(
-                desired: desired, observed: observed, loaded: loaded, jobs: jobs)
+                desired: desired,
+                observed: observed,
+                loaded: loaded,
+                jobs: jobs,
+                layout: layout,
+                ownerUID: ownerUID,
+                app: app,
+                replace: replace,
+                plistWrite: plistWrite)
         case .uninstall:
             files = []
             actions = uninstallActions(
-                observed: observed, loaded: loaded, jobs: jobs, layout: layout)
+                observed: observed,
+                loaded: loaded,
+                jobs: jobs,
+                layout: layout,
+                ownerUID: ownerUID,
+                app: app)
         }
         let observedPolicy: PolicyFile? = observed[layout.policyURL.path].flatMap { file in
             guard file.exists, let data = file.contents else { return nil }
             return try? JSONDecoder().decode(PolicyFile.self, from: data)
         }
+        let agentDomain: String? =
+            app.skipped ? nil : MachineLayout.guiDomain(uid: ownerUID)
+        let agentNextLogin =
+            kind == .install && !app.skipped && !app.guiAvailable
+            && (replace || plistWrite || !app.agentLoaded)
         return InstallPlan(
             kind: kind,
             files: files,
@@ -200,7 +341,12 @@ enum InstallPlanner {
             ownerUID: ownerUID,
             policy: policy,
             observedPolicy: observedPolicy,
-            fromDirectory: fromDirectory
+            fromDirectory: fromDirectory,
+            appSkipped: app.skipped,
+            agentDomain: agentDomain,
+            agentPlistPath: app.agentPlist?.path,
+            appPath: app.skipped ? nil : layout.appURL.path,
+            agentNextLogin: agentNextLogin
         )
     }
 
@@ -212,11 +358,28 @@ enum InstallPlanner {
             || observed.gid != desired.gid
     }
 
+    /// True when the bundle must be replaced: any file missing or differing,
+    /// or any extra file inside the installed tree.
+    static func bundleNeedsReplace(_ app: InstallAppContext, observed: [String: ObservedFile])
+        -> Bool
+    {
+        if !app.appExtraPaths.isEmpty { return true }
+        for file in app.appFiles {
+            if needsWrite(file, observed: observed[file.path]) { return true }
+        }
+        return false
+    }
+
     private static func installActions(
         desired: [DesiredFile],
         observed: [String: ObservedFile],
         loaded: Set<String>,
-        jobs: [InstallJob]
+        jobs: [InstallJob],
+        layout: MachineLayout,
+        ownerUID: UInt32,
+        app: InstallAppContext,
+        replace: Bool,
+        plistWrite: Bool
     ) -> [InstallAction] {
         let writes = desired.filter { needsWrite($0, observed: observed[$0.path]) }
         let writePaths = Set(writes.map(\.path))
@@ -228,12 +391,23 @@ enum InstallPlanner {
                 changed.append(job)
             }
         }
+        let agentChanged = replace || plistWrite
+        let domain = MachineLayout.guiDomain(uid: ownerUID)
         var actions: [InstallAction] = []
         for job in changed {
             actions.append(.bootout(job.label))
         }
+        if agentChanged, app.agentLoaded {
+            actions.append(.bootout(MachineLayout.appLabel, domain: domain))
+        }
         for file in writes {
             actions.append(.write(file.path))
+        }
+        if replace {
+            actions.append(.replaceBundle(layout.appURL.path))
+        }
+        if plistWrite, let plist = app.agentPlist {
+            actions.append(.write(plist.path))
         }
         for job in jobs {
             let jobChanged =
@@ -243,6 +417,13 @@ enum InstallPlanner {
                 actions.append(.kickstart(job.label))
             }
         }
+        if !app.skipped, app.guiAvailable, agentChanged || !app.agentLoaded,
+            let plist = app.agentPlist
+        {
+            actions.append(
+                .bootstrap(label: MachineLayout.appLabel, plist: plist.path, domain: domain))
+            actions.append(.kickstart(MachineLayout.appLabel, domain: domain))
+        }
         return actions
     }
 
@@ -250,9 +431,23 @@ enum InstallPlanner {
         observed: [String: ObservedFile],
         loaded: Set<String>,
         jobs: [InstallJob],
-        layout: MachineLayout
+        layout: MachineLayout,
+        ownerUID: UInt32,
+        app: InstallAppContext
     ) -> [InstallAction] {
         var actions: [InstallAction] = []
+        let domain = MachineLayout.guiDomain(uid: ownerUID)
+        if !app.skipped {
+            if app.agentLoaded {
+                actions.append(.bootout(MachineLayout.appLabel, domain: domain))
+            }
+            if let plist = app.agentPlist, observed[plist.path]?.exists == true {
+                actions.append(.remove(plist.path))
+            }
+            if app.appInstalled {
+                actions.append(.remove(layout.appURL.path))
+            }
+        }
         for job in jobs where loaded.contains(job.label) {
             actions.append(.bootout(job.label))
         }
@@ -298,6 +493,9 @@ enum PlanHash {
             var fields: [(String, String)] = [("kind", string(action.kind.rawValue))]
             if let label = action.label { fields.append(("label", string(label))) }
             if let path = action.path { fields.append(("path", string(path))) }
+            // System-domain actions omit the domain so historical plan hashes
+            // stay stable; only gui/<uid> agent actions carry it.
+            if let domain = action.domain { fields.append(("domain", string(domain))) }
             return object(fields)
         }
         return object([
@@ -344,6 +542,37 @@ enum LaunchdPlist {
             runAtLoad: true,
             startInterval: 60
         )
+    }
+
+    /// The owner's LaunchAgent: runs the menu-bar app at login, Aqua only.
+    static func agent(executablePath: String) -> String {
+        let args = "\t\t<string>\(xml(executablePath))</string>"
+        let entries: [(String, String)] = [
+            (
+                "KeepAlive",
+                "<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>"
+            ),
+            ("Label", "<string>\(xml(MachineLayout.appLabel))</string>"),
+            ("LimitLoadToSessionType", "<string>Aqua</string>"),
+            (
+                "ProcessType", "<string>Interactive</string>"
+            ),
+            ("ProgramArguments", "<array>\n\(args)\n\t</array>"),
+            ("RunAtLoad", "<true/>"),
+        ]
+        let body = entries.sorted { $0.0 < $1.0 }.map { key, value in
+            "\t<key>\(key)</key>\n\t\(value)"
+        }.joined(separator: "\n")
+        return """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+            \(body)
+            </dict>
+            </plist>
+
+            """
     }
 
     private static func plist(
@@ -394,12 +623,28 @@ enum LaunchdPlist {
     }
 }
 
+/// One file inside `Roost.app`, relative to the bundle root.
+public struct AppBundleFile: Equatable, Sendable {
+    /// Bundle-relative path with `/` separators, e.g. `Contents/MacOS/Roost`.
+    public var relativePath: String
+    public var contents: Data
+    public var isExecutable: Bool
+
+    public init(relativePath: String, contents: Data, isExecutable: Bool) {
+        self.relativePath = relativePath
+        self.contents = contents
+        self.isExecutable = isExecutable
+    }
+}
+
 public struct InstallBinaries: Equatable, Sendable {
     public var roost: Data
     public var roostd: Data
+    public var appFiles: [AppBundleFile]
 
-    public init(roost: Data, roostd: Data) {
+    public init(roost: Data, roostd: Data, appFiles: [AppBundleFile] = []) {
         self.roost = roost
         self.roostd = roostd
+        self.appFiles = appFiles
     }
 }

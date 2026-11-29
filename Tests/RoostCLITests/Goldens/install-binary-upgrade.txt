@@ -1,4 +1,4 @@
- ✓ roost install plan · 34c02821d20e1bfdf7926b12f69b84af03d28839f9c762c75c255ecdaab72f4c
+ ✓ roost install plan · e7ddfda0d18ba86a7be825088970934c56de4a345946aa1c9fa6f4a8e4375237
    bootout   com.bbugyi.roostd
    bootout   com.bbugyi.roost-failsafe
    write     /usr/local/libexec/roost/roostd  0755 root:wheel
@@ -6,4 +6,4 @@
    kickstart com.bbugyi.roostd
    bootstrap com.bbugyi.roost-failsafe  /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist
    kickstart com.bbugyi.roost-failsafe
-   → sudo /from/roost install --yes --expect-plan 34c02821d20e1bfdf7926b12f69b84af03d28839f9c762c75c255ecdaab72f4c --from /from --owner 501
+   → sudo /from/roost install --yes --expect-plan e7ddfda0d18ba86a7be825088970934c56de4a345946aa1c9fa6f4a8e4375237 --from /from --owner 501

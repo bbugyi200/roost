@@ -21,6 +21,14 @@
       "path" : "/Library/Application Support/Roost/policy.json"
     },
     {
+      "action" : "replace_bundle",
+      "path" : "/Applications/Roost.app"
+    },
+    {
+      "action" : "write",
+      "path" : "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+    },
+    {
       "action" : "bootstrap",
       "label" : "com.bbugyi.roostd",
       "path" : "/Library/LaunchDaemons/com.bbugyi.roostd.plist"
@@ -37,11 +45,22 @@
     {
       "action" : "kickstart",
       "label" : "com.bbugyi.roost-failsafe"
+    },
+    {
+      "action" : "bootstrap",
+      "domain" : "gui/501",
+      "label" : "com.bbugyi.roost",
+      "path" : "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+    },
+    {
+      "action" : "kickstart",
+      "domain" : "gui/501",
+      "label" : "com.bbugyi.roost"
     }
   ],
   "converged" : false,
   "owner_uid" : 501,
-  "plan_hash" : "5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0",
+  "plan_hash" : "bb832fea18d22ba8ac131a0caab97f07058f4b915164b33e63def3cf142467ac",
   "policy" : {
     "max_duration_s" : 28800,
     "min_floor_pct" : 10,
@@ -54,7 +73,7 @@
     "install",
     "--yes",
     "--expect-plan",
-    "5170e16c14f6a0976719268bdd578b87aead2218081e4f240a27d66f891f98a0",
+    "bb832fea18d22ba8ac131a0caab97f07058f4b915164b33e63def3cf142467ac",
     "--from",
     "/from",
     "--owner",

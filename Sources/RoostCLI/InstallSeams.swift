@@ -13,14 +13,21 @@ public protocol InstallFileSystem: Sendable {
     func write(_ path: String, data: Data, mode: UInt16, uid: UInt32, gid: UInt32) throws
     func remove(_ path: String) throws
     func ensureDirectory(_ path: String, mode: UInt16, uid: UInt32, gid: UInt32) throws
+    /// Every regular file under `root`, as absolute-path observations.
+    func listTree(_ root: String) -> [ObservedFile]
+    func move(_ from: String, to: String) throws
 }
 
 public protocol InstallLaunchctl: Sendable {
-    func isLoaded(_ label: String) -> Bool
-    func bootout(_ label: String) throws
-    func bootstrap(label: String, plist: String) throws
-    func kickstart(_ label: String) throws
-    func printJob(_ label: String) throws
+    /// `domain` is `nil` for the system domain or `gui/<uid>` for a user agent.
+    func isLoaded(_ label: String, domain: String?) -> Bool
+    func bootout(_ label: String, domain: String?) throws
+    func bootstrap(label: String, plist: String, domain: String?) throws
+    func kickstart(_ label: String, domain: String?) throws
+    func printJob(_ label: String, domain: String?) throws
+    /// Whether `launchctl print gui/<uid>` succeeds, so an agent can load now
+    /// rather than at the next login.
+    func guiDomainAvailable(uid: UInt32) -> Bool
 }
 
 public enum UninstallEndResult: Equatable, Sendable {
@@ -47,6 +54,7 @@ public protocol InstallHost: Sendable {
     var executableDirectory: String { get }
     func homeDirectory(forUID uid: UInt32) -> String?
     func resolveUser(_ spec: String) -> UInt32?
+    func primaryGroup(forUID uid: UInt32) -> UInt32?
     func confirm(_ prompt: String) -> Bool
 }
 
@@ -158,6 +166,42 @@ struct POSIXInstallFileSystem: InstallFileSystem {
         try applyOwner(path, uid: uid, gid: gid)
     }
 
+    func listTree(_ root: String) -> [ObservedFile] {
+        var entries: [ObservedFile] = []
+        guard let enumerator = FileManager.default.enumerator(atPath: root) else { return [] }
+        for case let relative as String in enumerator {
+            let absolute =
+                (root as NSString).appendingPathComponent(relative)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: absolute, isDirectory: &isDirectory),
+                !isDirectory.boolValue
+            else { continue }
+            // Skip symlinks: the bundle carries only regular files.
+            var st = stat()
+            guard absolute.withCString({ lstat($0, &st) }) == 0,
+                (Int32(st.st_mode) & Int32(S_IFMT)) == Int32(S_IFREG)
+            else { continue }
+            let mode = UInt16(st.st_mode & 0o7777)
+            let data = try? Data(contentsOf: URL(fileURLWithPath: absolute))
+            entries.append(
+                ObservedFile(
+                    path: absolute, exists: true,
+                    sha256: data.map { SHA256.hash($0) },
+                    mode: mode, uid: UInt32(st.st_uid), gid: UInt32(st.st_gid),
+                    contents: data))
+        }
+        return entries.sorted { $0.path < $1.path }
+    }
+
+    func move(_ from: String, to: String) throws {
+        do {
+            try FileManager.default.moveItem(
+                at: URL(fileURLWithPath: from), to: URL(fileURLWithPath: to))
+        } catch {
+            throw InstallFailure.io("move \(from) -> \(to): \(error.localizedDescription)")
+        }
+    }
+
     private func applyMode(_ path: String, mode: UInt16) throws {
         let result = path.withCString { chmod($0, mode_t(mode)) }
         guard result == 0 else {
@@ -209,6 +253,11 @@ struct POSIXInstallHost: InstallHost {
         return UInt32(password.pointee.pw_uid)
     }
 
+    func primaryGroup(forUID uid: UInt32) -> UInt32? {
+        guard let password = getpwuid(uid) else { return nil }
+        return UInt32(password.pointee.pw_gid)
+    }
+
     func confirm(_ prompt: String) -> Bool {
         FileHandle.standardError.write(Data("\(prompt) ".utf8))
         guard let line = readLine() else { return false }
@@ -229,8 +278,37 @@ struct DirectoryInstallPayload: InstallPayload {
         }
         return InstallBinaries(
             roost: try Data(contentsOf: roost),
-            roostd: try Data(contentsOf: roostd)
+            roostd: try Data(contentsOf: roostd),
+            appFiles: loadAppTree(dir: dir)
         )
+    }
+
+    /// Every regular file under `<dir>/Roost.app`, or `[]` when the bundle is
+    /// absent. The engine refuses a missing bundle for non-root owners.
+    private func loadAppTree(dir: URL) -> [AppBundleFile] {
+        let app = dir.appendingPathComponent("Roost.app", isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: app.path, isDirectory: &isDirectory),
+            isDirectory.boolValue,
+            let enumerator = FileManager.default.enumerator(atPath: app.path)
+        else { return [] }
+        var files: [AppBundleFile] = []
+        for case let relative as String in enumerator {
+            let absolute = app.appendingPathComponent(relative)
+            var childIsDirectory: ObjCBool = false
+            guard
+                FileManager.default.fileExists(
+                    atPath: absolute.path, isDirectory: &childIsDirectory),
+                !childIsDirectory.boolValue,
+                let data = try? Data(contentsOf: absolute)
+            else { continue }
+            let executable =
+                FileManager.default.isExecutableFile(atPath: absolute.path)
+            files.append(
+                AppBundleFile(
+                    relativePath: relative, contents: data, isExecutable: executable))
+        }
+        return files.sorted { $0.relativePath < $1.relativePath }
     }
 }
 
@@ -337,24 +415,36 @@ struct SocketInstallProbe: InstallSessionProbe {
 
 #if os(macOS)
     struct DarwinLaunchctl: InstallLaunchctl {
-        func isLoaded(_ label: String) -> Bool {
-            (try? printJob(label)) != nil
+        func isLoaded(_ label: String, domain: String?) -> Bool {
+            (try? printJob(label, domain: domain)) != nil
         }
 
-        func bootout(_ label: String) throws {
-            _ = try run(["/bin/launchctl", "bootout", "system/\(label)"])
+        func bootout(_ label: String, domain: String?) throws {
+            _ = try run(["/bin/launchctl", "bootout", target(label, domain: domain)])
         }
 
-        func bootstrap(label _: String, plist: String) throws {
-            _ = try run(["/bin/launchctl", "bootstrap", "system", plist])
+        func bootstrap(label _: String, plist: String, domain: String?) throws {
+            if let domain {
+                _ = try run(["/bin/launchctl", "bootstrap", domain, plist])
+            } else {
+                _ = try run(["/bin/launchctl", "bootstrap", "system", plist])
+            }
         }
 
-        func kickstart(_ label: String) throws {
-            _ = try run(["/bin/launchctl", "kickstart", "-k", "system/\(label)"])
+        func kickstart(_ label: String, domain: String?) throws {
+            _ = try run(["/bin/launchctl", "kickstart", "-k", target(label, domain: domain)])
         }
 
-        func printJob(_ label: String) throws {
-            _ = try run(["/bin/launchctl", "print", "system/\(label)"])
+        func printJob(_ label: String, domain: String?) throws {
+            _ = try run(["/bin/launchctl", "print", target(label, domain: domain)])
+        }
+
+        func guiDomainAvailable(uid: UInt32) -> Bool {
+            (try? run(["/bin/launchctl", "print", MachineLayout.guiDomain(uid: uid)])) != nil
+        }
+
+        private func target(_ label: String, domain: String?) -> String {
+            "\(domain ?? "system")/\(label)"
         }
 
         private func run(_ argv: [String]) throws -> Int32 {
@@ -382,26 +472,33 @@ struct SocketInstallProbe: InstallSessionProbe {
 #endif
 
 struct UnavailableLaunchctl: InstallLaunchctl {
-    func isLoaded(_ label: String) -> Bool {
+    func isLoaded(_ label: String, domain: String?) -> Bool {
         _ = label
+        _ = domain
         return false
     }
 
-    func bootout(_ label: String) throws {
-        throw InstallFailure.io("launchctl bootout \(label) is only available on macOS")
+    func bootout(_ label: String, domain: String?) throws {
+        throw InstallFailure.io(
+            "launchctl bootout \(domain ?? "system")/\(label) is only available on macOS")
     }
 
-    func bootstrap(label: String, plist: String) throws {
+    func bootstrap(label: String, plist: String, domain: String?) throws {
         throw InstallFailure.io(
             "launchctl bootstrap \(label) \(plist) is only available on macOS")
     }
 
-    func kickstart(_ label: String) throws {
+    func kickstart(_ label: String, domain: String?) throws {
         throw InstallFailure.io("launchctl kickstart \(label) is only available on macOS")
     }
 
-    func printJob(_ label: String) throws {
+    func printJob(_ label: String, domain: String?) throws {
         throw InstallFailure.io("launchctl print \(label) is only available on macOS")
+    }
+
+    func guiDomainAvailable(uid: UInt32) -> Bool {
+        _ = uid
+        return false
     }
 }
 
@@ -415,6 +512,7 @@ private func productionLaunchctl() -> any InstallLaunchctl {
 
 enum InstallFailure: Error, Equatable {
     case missingBinaries(String)
+    case missingAppBundle(String)
     case unresolvedOwner
     case ownerNotFound(String)
     case activeSession

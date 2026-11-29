@@ -17,8 +17,8 @@ The `roost` command is a stateless client of `roostd`. It never writes
 | `roost config path` | Configuration file path (`ROOST_CONFIG` overrides) |
 | `roost completion zsh\|bash\|fish` | Print a completion script |
 | `roost version` | Print `roost 0.1.0` |
-| `roost install` | Plan-hashed install of the CLI, roostd, both LaunchDaemons, and policy |
-| `roost uninstall` | End any session, then remove the system half |
+| `roost install` | Plan-hashed install of the CLI, roostd, both LaunchDaemons, Roost.app, and policy |
+| `roost uninstall` | End any session, then remove the app, the system half, and policy |
 
 Global options: `--ascii`, `--color auto\|always\|never`, `-v/--verbose`.
 Machine output: `-j/--json` emits `{"schema_version": 1, …}`.
@@ -34,15 +34,29 @@ roost install|uninstall [-n/--dry-run] [-j/--json] [-y/--yes] \
 
 The flow is observe → plan → diff → apply → verify. The plan hash is sha256
 over canonical JSON of every desired file (path, content sha256, mode, uid,
-gid) and the ordered action list (`write`, `remove`, `bootout`, `bootstrap`,
-`kickstart`). A re-run with nothing to do prints `✓ Already converged` and
-exits 0.
+gid, including every file under `Roost.app`) and the ordered action list
+(`write`, `remove`, `bootout`, `bootstrap`, `kickstart`, `replace_bundle`;
+launchd actions also carry their `system` or `gui/<uid>` domain). A re-run
+with nothing to do prints `✓ Already converged` and exits 0.
 
 `--from` defaults to the directory of the running `roost` binary and must
-contain both `roost` and `roostd`. Policy `max_duration` and `min_floor` come
+contain `roost`, `roostd`, and `Roost.app` (run `just bundle` or
+`scripts/bundle.sh` to stage it). Policy `max_duration` and `min_floor` come
 from the owner's `~/.config/roost/config.toml` (via `getpwuid`, never root's
-`HOME`), clamped to the hard bounds. Owner resolution is `--owner`, then
-`SUDO_UID` when root, then `getuid()`; root without an owner refuses.
+`HOME`), clamped to the hard bounds. Owner resolution is `--owner`, then the
+installed policy's `owner_uid` for uninstall, then `SUDO_UID` when root, then
+`getuid()`; root without an owner refuses.
+
+The app half installs `/Applications/Roost.app` and the owner's LaunchAgent
+`~/Library/LaunchAgents/com.bbugyi.roost.plist` (owned by the owner,
+`RunAtLoad`, `KeepAlive {SuccessfulExit: false}`, Aqua only). The bundle is
+replaced atomically: the desired tree is written to
+`/Applications/.Roost.app.new`, the current tree is renamed aside and back in,
+and the old tree is deleted, so the signature survives. The agent is booted
+out when loaded and the app or plist changed, then bootstrapped into
+`gui/<uid>` with `kickstart -k`; when no `gui/<uid>` domain exists, the plan
+says `agent loads at next login` instead. With a root owner the app half is
+skipped entirely and the plan says `app skipped · owner is root`.
 
 Non-root `--dry-run` (or a TTY) prints the plan and the exact sudo command,
 which always includes `--yes --expect-plan HASH --from DIR --owner UID`.

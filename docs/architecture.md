@@ -78,10 +78,13 @@ tests run under a temp dir. The daemon ignores `ROOST_SOCKET`; only clients hono
 it.
 
 `roost install` and `roost uninstall` are plan-hashed: observe the on-disk bytes,
-mode, and owner, then plan, diff, apply, and verify. The hash covers desired
-files and the ordered action list. This phase installs the system half only;
-the app and LaunchAgent come later. Uninstall ends any session and verifies
-the flag clear before it boots out the failsafe job.
+mode, and owner, then plan, diff, apply, and verify. The hash covers every
+desired file (including every file under `Roost.app`) and the ordered action
+list with launchd domains. Install writes the system half plus, for a
+non-root owner, the atomic `/Applications/Roost.app` replace and the owner's
+`gui/<uid>` LaunchAgent; a root owner skips the app half. Uninstall ends any
+session, boots out the agent, removes the app and its plist, and verifies the
+flag clear before it boots out the failsafe job.
 
 ## Adapter protocols
 

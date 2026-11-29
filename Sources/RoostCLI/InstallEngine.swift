@@ -31,24 +31,44 @@ enum Installer {
         _ request: InstallRequest, context: CLIContext, render: RenderContext
     ) throws -> CLIResult {
         let env = context.install
-        let ownerUID = try resolveOwner(request.owner, host: env.host)
+        let ownerUID = try resolveOwner(request: request, env: env)
         let fromDirectory = request.from ?? env.host.executableDirectory
         let ownerConfig = loadOwnerConfig(uid: ownerUID, context: context, host: env.host)
         let policy = PolicyFile(policy: ownerConfig.policy, ownerUID: ownerUID)
         // Uninstall only removes; it must not require --from binaries.
-        // (Production /usr/local/bin contains roost but not roostd.)
+        // (Production /usr/local/bin holds roost but not roostd.)
+        let binaries: InstallBinaries?
+        if request.kind == .install {
+            binaries = try env.payload.load(from: fromDirectory)
+            if ownerUID != MachineLayout.rootUID, binaries?.appFiles.isEmpty == true {
+                throw InstallFailure.missingAppBundle(fromDirectory)
+            }
+        } else {
+            binaries = nil
+        }
+        var app = try buildAppContext(
+            kind: request.kind,
+            ownerUID: ownerUID,
+            binaries: binaries,
+            layout: env.layout,
+            env: env)
+        var observed = observe(layout: env.layout, fileSystem: env.fileSystem, kind: request.kind)
+        completeAppContext(app: &app, observed: &observed, layout: env.layout, env: env)
         let desired: [DesiredFile]
         if request.kind == .install {
-            let binaries = try env.payload.load(from: fromDirectory)
+            guard let binaries else {
+                throw InstallFailure.missingBinaries(fromDirectory)
+            }
             desired = try InstallPlanner.desiredFiles(
                 layout: env.layout, binaries: binaries, policy: policy)
         } else {
             desired = []
         }
-        let observed = observe(layout: env.layout, fileSystem: env.fileSystem, kind: request.kind)
         let loaded = Set(
-            InstallPlanner.jobs(layout: env.layout).filter { env.launchctl.isLoaded($0.label) }
-                .map(\.label))
+            InstallPlanner.jobs(layout: env.layout).filter {
+                env.launchctl.isLoaded($0.label, domain: nil)
+            }
+            .map(\.label))
         let plan = InstallPlanner.plan(
             kind: request.kind,
             desired: desired,
@@ -57,7 +77,8 @@ enum Installer {
             layout: env.layout,
             ownerUID: ownerUID,
             policy: policy,
-            fromDirectory: fromDirectory
+            fromDirectory: fromDirectory,
+            app: app
         )
         if let expected = request.expectPlan, expected != plan.hash {
             throw InstallFailure.hashMismatch(expected: expected, actual: plan.hash)
@@ -114,6 +135,97 @@ enum Installer {
         return host.uid
     }
 
+    private static func resolveOwner(request: InstallRequest, env: InstallEnvironment) throws
+        -> UInt32
+    {
+        if let spec = request.owner {
+            return try resolveOwner(spec, host: env.host)
+        }
+        // Uninstall reads the owner back from the installed policy when no
+        // --owner is given, so re-running without flags targets the same user.
+        if request.kind == .uninstall,
+            let observed = env.fileSystem.observe(env.layout.policyURL.path).contents,
+            let stored = try? JSONDecoder().decode(PolicyFile.self, from: observed),
+            let owner = stored.ownerUID
+        {
+            return owner
+        }
+        return try resolveOwner(nil, host: env.host)
+    }
+
+    private static func buildAppContext(
+        kind: InstallKind,
+        ownerUID: UInt32,
+        binaries: InstallBinaries?,
+        layout: MachineLayout,
+        env: InstallEnvironment
+    ) throws -> InstallAppContext {
+        if ownerUID == MachineLayout.rootUID {
+            return .skippedApp
+        }
+        guard let home = env.host.homeDirectory(forUID: ownerUID) else {
+            throw InstallFailure.ownerNotFound("\(ownerUID)")
+        }
+        let ownerGID = env.host.primaryGroup(forUID: ownerUID) ?? MachineLayout.wheelGID
+        let plistPath = layout.agentPlistPath(homeDirectory: home)
+        let domain = MachineLayout.guiDomain(uid: ownerUID)
+        let agentLoaded = env.launchctl.isLoaded(MachineLayout.appLabel, domain: domain)
+        let guiAvailable = env.launchctl.guiDomainAvailable(uid: ownerUID)
+        switch kind {
+        case .install:
+            let appFiles = InstallPlanner.desiredAppFiles(
+                layout: layout, appFiles: binaries?.appFiles ?? [])
+            let agentPlist = InstallPlanner.desiredAgentPlist(
+                layout: layout, plistPath: plistPath, ownerUID: ownerUID, ownerGID: ownerGID,
+                executablePath: layout.appExecutablePath)
+            return InstallAppContext(
+                appFiles: appFiles,
+                agentPlist: agentPlist,
+                agentPlistObserved: env.fileSystem.observe(plistPath),
+                agentLoaded: agentLoaded,
+                guiAvailable: guiAvailable)
+        case .uninstall:
+            // Uninstall removes; contents are never written, so no payload.
+            let agentPlist = DesiredFile(
+                path: plistPath, contents: Data(), mode: MachineLayout.plistMode, uid: ownerUID,
+                gid: ownerGID)
+            return InstallAppContext(
+                agentPlist: agentPlist,
+                agentPlistObserved: env.fileSystem.observe(plistPath),
+                agentLoaded: agentLoaded,
+                guiAvailable: guiAvailable,
+                appInstalled: env.fileSystem.observe(layout.appURL.path).exists)
+        }
+    }
+
+    /// Observes every desired app path, lists the installed tree, and
+    /// records installed files with no desired counterpart as extras.
+    private static func completeAppContext(
+        app: inout InstallAppContext,
+        observed: inout [String: ObservedFile],
+        layout: MachineLayout,
+        env: InstallEnvironment
+    ) {
+        if app.skipped { return }
+        if let plist = app.agentPlist, let seen = app.agentPlistObserved {
+            observed[plist.path] = seen
+        }
+        for file in app.appFiles {
+            observed[file.path] = env.fileSystem.observe(file.path)
+        }
+        let base = layout.appURL.path + "/"
+        let desired = Set(app.appFiles.map(\.path))
+        var extras: [String] = []
+        for entry in env.fileSystem.listTree(layout.appURL.path) {
+            if entry.isDirectory { continue }
+            observed[entry.path] = entry
+            if !desired.contains(entry.path), entry.path.hasPrefix(base) {
+                extras.append(entry.path)
+            }
+        }
+        app.appExtraPaths = extras.sorted()
+    }
+
     static func sessionIsActive(_ session: any InstallSessionProbe) -> Bool {
         if let snapshot = session.currentSnapshot(), snapshot.active { return true }
         return session.recordExists()
@@ -168,7 +280,7 @@ enum Installer {
         for action in plan.actions {
             switch action.kind {
             case .bootout:
-                try env.launchctl.bootout(action.label ?? "")
+                try env.launchctl.bootout(action.label ?? "", domain: action.domain)
             case .write:
                 guard let path = action.path, let file = files[path] else {
                     throw InstallFailure.io("write is missing contents for \(action.path ?? "")")
@@ -180,10 +292,42 @@ enum Installer {
                 try env.fileSystem.remove(path)
             case .bootstrap:
                 try env.launchctl.bootstrap(
-                    label: action.label ?? "", plist: action.path ?? "")
+                    label: action.label ?? "", plist: action.path ?? "", domain: action.domain)
             case .kickstart:
-                try env.launchctl.kickstart(action.label ?? "")
+                try env.launchctl.kickstart(action.label ?? "", domain: action.domain)
+            case .replaceBundle:
+                try applyBundleReplace(plan: plan, env: env)
             }
+        }
+    }
+
+    /// Atomically replaces the whole bundle: writes the desired tree to
+    /// `/Applications/.Roost.app.new`, renames the current tree aside,
+    /// renames the new tree in, then deletes the old one.
+    static func applyBundleReplace(plan: InstallPlan, env: InstallEnvironment) throws {
+        let layout = env.layout
+        let dest = layout.appURL.path
+        let staging = layout.appStagingURL.path
+        let backup = layout.appBackupURL.path
+        let files = plan.files.filter { $0.path.hasPrefix(dest + "/") }
+        if env.fileSystem.observe(staging).exists {
+            try env.fileSystem.remove(staging)
+        }
+        for file in files {
+            let relative = String(file.path.dropFirst(dest.count + 1))
+            try env.fileSystem.write(
+                staging + "/" + relative, data: file.contents, mode: file.mode, uid: file.uid,
+                gid: file.gid)
+        }
+        if env.fileSystem.observe(dest).exists {
+            if env.fileSystem.observe(backup).exists {
+                try env.fileSystem.remove(backup)
+            }
+            try env.fileSystem.move(dest, to: backup)
+        }
+        try env.fileSystem.move(staging, to: dest)
+        if env.fileSystem.observe(backup).exists {
+            try env.fileSystem.remove(backup)
         }
     }
 
@@ -199,7 +343,12 @@ enum Installer {
                 }
             }
             for job in InstallPlanner.jobs(layout: env.layout) {
-                try env.launchctl.printJob(job.label)
+                try env.launchctl.printJob(job.label, domain: job.domain)
+            }
+            if plan.actions.contains(where: {
+                $0.kind == .bootstrap && $0.domain != nil
+            }) {
+                try verifyAgentLoaded(plan: plan, env: env)
             }
             guard let snapshot = env.session.waitUntilReachable(timeout: 10),
                 snapshot.daemon.reachable
@@ -211,8 +360,21 @@ enum Installer {
                     "daemon.version \(snapshot.daemon.version) != \(RoostCLI.version)")
             }
         case .uninstall:
+            if let domain = plan.agentDomain,
+                env.launchctl.isLoaded(MachineLayout.appLabel, domain: domain)
+            {
+                throw InstallFailure.verifyFailed("\(domain)/\(MachineLayout.appLabel) is loaded")
+            }
+            if let plist = plan.agentPlistPath,
+                env.fileSystem.observe(plist).exists
+            {
+                throw InstallFailure.verifyFailed("\(plist) still exists")
+            }
+            if let app = plan.appPath, env.fileSystem.observe(app).exists {
+                throw InstallFailure.verifyFailed("\(app) still exists")
+            }
             for job in InstallPlanner.jobs(layout: env.layout) {
-                if env.launchctl.isLoaded(job.label) {
+                if env.launchctl.isLoaded(job.label, domain: job.domain) {
                     throw InstallFailure.verifyFailed("\(job.label) is still loaded")
                 }
             }
@@ -229,6 +391,21 @@ enum Installer {
                 throw InstallFailure.verifyFailed("\(path) still exists")
             }
         }
+    }
+
+    private static func verifyAgentLoaded(plan: InstallPlan, env: InstallEnvironment) throws {
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            do {
+                try env.launchctl.printJob(MachineLayout.appLabel, domain: plan.agentDomain)
+                return
+            } catch {
+                if Date() >= deadline { break }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        } while true
+        throw InstallFailure.verifyFailed(
+            "\(plan.agentDomain ?? "gui")/\(MachineLayout.appLabel) did not load")
     }
 
     static func makeSudoArgv(
@@ -276,6 +453,8 @@ enum Installer {
         switch failure {
         case .missingBinaries(let directory):
             pair = Copy.installMissingBinaries(directory)
+        case .missingAppBundle(let directory):
+            pair = Copy.installMissingAppBundle(directory)
         case .unresolvedOwner:
             pair = Copy.installOwnerMissing()
         case .ownerNotFound(let spec):
@@ -327,11 +506,29 @@ private struct InstallChangeJSON: Encodable {
     var action: String
     var path: String?
     var label: String?
+    var domain: String?
 
     init(_ action: InstallAction) {
         self.action = action.kind.rawValue
         self.path = action.path
         self.label = action.label
+        self.domain = action.domain
+    }
+
+    // Omit nil members so system-domain entries encode exactly as before.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(action, forKey: .action)
+        try container.encodeIfPresent(path, forKey: .path)
+        try container.encodeIfPresent(label, forKey: .label)
+        try container.encodeIfPresent(domain, forKey: .domain)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case action
+        case path
+        case label
+        case domain
     }
 }
 

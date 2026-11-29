@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Extend `roost install` and `roost uninstall` with the app half: the atomic
+  `/Applications/Roost.app` replace (`replace_bundle`), the owner's
+  `gui/<uid>` LaunchAgent (`com.bbugyi.roost`, `RunAtLoad`,
+  `KeepAlive {SuccessfulExit: false}`, Aqua only), and launchd domains on
+  every agent action. A root owner skips the app half; a missing
+  `--from/Roost.app` refuses with `→ just bundle`; uninstall reuses the
+  installed policy's owner without `--owner`. Golden-tested on Linux and
+  covered by the `e2e.yml` job, which bundles the app, asserts the agent is
+  loaded and removed, and logs informational RSS.
 - Add the portable `RoostAppModel` reducer, presenters, notification planner and
   authorization-aware ack rule, fixed gallery fixtures, and a looping
   `roost-fakedaemon --scenario session-cycle` stream. Extend v1 events with

@@ -149,6 +149,23 @@ public enum Copy {
         )
     }
 
+    public static func installMissingAppBundle(_ directory: String) -> (
+        message: String, hint: String
+    ) {
+        (
+            "`--from \(directory)` has no Roost.app.",
+            "Run just bundle (or scripts/bundle.sh)."
+        )
+    }
+
+    public static func installAppSkippedRoot() -> String {
+        "app skipped · owner is root"
+    }
+
+    public static func installAgentNextLogin() -> String {
+        "agent loads at next login"
+    }
+
     public static func installHashMismatch(actual: String, expected: String) -> (
         message: String, hint: String
     ) {

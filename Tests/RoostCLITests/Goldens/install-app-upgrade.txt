@@ -1,0 +1,6 @@
+ ✓ roost install plan · 60c2fcefb3e788c1661e8c196ad03c9c7452496a48c7fa64ae791caee8bf7391
+   bootout   com.bbugyi.roost  gui/501
+   replace_bundle /Applications/Roost.app
+   bootstrap com.bbugyi.roost  /Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist  gui/501
+   kickstart com.bbugyi.roost  gui/501
+   → sudo /from/roost install --yes --expect-plan 60c2fcefb3e788c1661e8c196ad03c9c7452496a48c7fa64ae791caee8bf7391 --from /from --owner 501

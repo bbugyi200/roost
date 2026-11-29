@@ -22,6 +22,11 @@ log "release binaries: $BIN_DIR"
 [ -x "$BIN_DIR/roost" ] || fail "missing $BIN_DIR/roost"
 [ -x "$BIN_DIR/roostd" ] || fail "missing $BIN_DIR/roostd"
 
+# Bundle Roost.app next to roost and roostd: BIN_DIR is the installer's --from.
+log "bundle Roost.app into $BIN_DIR"
+scripts/bundle.sh --bin-dir "$BIN_DIR" || fail "bundle.sh failed"
+[ -d "$BIN_DIR/Roost.app" ] || fail "missing $BIN_DIR/Roost.app after bundle"
+
 CONSOLE_USER="$(stat -f %Su /dev/console 2>/dev/null || echo unknown)"
 RUNNER_USER="$(id -un)"
 USE_SUDO=0
@@ -126,6 +131,17 @@ fi
 sudo launchctl print system/com.bbugyi.roostd >"$E2E_TMP/print-roostd.txt" 2>&1
 sudo launchctl print system/com.bbugyi.roost-failsafe >"$E2E_TMP/print-failsafe.txt" 2>&1
 log "both LaunchDaemon jobs print ok"
+if [ "$USE_SUDO" = 1 ]; then
+  [ ! -e "/Applications/Roost.app" ] || fail "Roost.app installed for owner 0"
+  log "app half skipped for owner 0, as planned"
+else
+  codesign --verify --strict /Applications/Roost.app \
+    || fail "Roost.app signature invalid after install"
+  OWNER_UID="$(id -u)"
+  launchctl print "gui/$OWNER_UID/com.bbugyi.roost" >"$E2E_TMP/print-agent.txt" 2>&1 \
+    || fail "agent gui/$OWNER_UID/com.bbugyi.roost is not loaded"
+  log "Roost.app verified, agent loaded in gui/$OWNER_UID"
+fi
 cli status --json >"$E2E_TMP/status-1.json" || fail "status after install failed"
 python3 - "$E2E_TMP/status-1.json" <<'PY'
 import json, pathlib, sys
@@ -271,6 +287,17 @@ grep -E 'IOPMSleepSystem|sleepnow' "$E2E_TMP/roostd-log.txt" \
 [ ! -s "$E2E_TMP/sleep-calls.txt" ] || fail "roostd log shows sleep calls"
 log "no IOPMSleepSystem/sleepnow calls in the roostd log stream"
 
+# --- Step 5b: RSS (informational only). ---
+log "step 5b: rss"
+RSS_DAEMON_PID="$(daemon_pid)"
+RSS_ROOSTD="$(ps -o rss= -p "${RSS_DAEMON_PID:-0}" 2>/dev/null | tr -d ' ' || true)"
+RSS_ROOST_PID="$(pgrep -x Roost 2>/dev/null | head -n 1 || true)"
+RSS_ROOST=""
+if [ -n "$RSS_ROOST_PID" ]; then
+  RSS_ROOST="$(ps -o rss= -p "$RSS_ROOST_PID" 2>/dev/null | tr -d ' ' || true)"
+fi
+log "rss KiB: roostd=${RSS_ROOSTD:-unknown} Roost=${RSS_ROOST:-absent}"
+
 # --- Step 6: uninstall. ---
 log "step 6: uninstall"
 sudo /usr/local/bin/roost uninstall --yes
@@ -279,9 +306,17 @@ for path in /usr/local/bin/roost \
   /Library/LaunchDaemons/com.bbugyi.roostd.plist \
   /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist \
   "/Library/Application Support/Roost/policy.json" \
-  /var/db/roost /var/run/roost; do
+  /var/db/roost /var/run/roost /Applications/Roost.app; do
   [ ! -e "$path" ] || fail "leftover path after uninstall: $path"
 done
+if [ "$USE_SUDO" = 1 ]; then AGENT_PLIST="/var/root/Library/LaunchAgents/com.bbugyi.roost.plist"; else AGENT_PLIST="$HOME/Library/LaunchAgents/com.bbugyi.roost.plist"; fi
+[ ! -e "$AGENT_PLIST" ] || fail "leftover agent plist after uninstall: $AGENT_PLIST"
+if [ "$USE_SUDO" = 0 ]; then
+  if launchctl print "gui/$(id -u)/com.bbugyi.roost" >/dev/null 2>&1; then
+    fail "agent gui/$(id -u)/com.bbugyi.roost is still loaded after uninstall"
+  fi
+  log "app and agent removed"
+fi
 if sudo launchctl print system/com.bbugyi.roostd >/dev/null 2>&1; then
   fail "com.bbugyi.roostd is still loaded after uninstall"
 fi

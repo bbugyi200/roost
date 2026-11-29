@@ -352,7 +352,8 @@ struct InstallOptions: ParsableArguments {
     @Option(name: .customLong("expect-plan"), help: "Refuse unless the plan hash matches.")
     var expectPlan: String?
 
-    @Option(name: .customLong("from"), help: "Directory containing roost and roostd.")
+    @Option(
+        name: .customLong("from"), help: "Directory containing roost, roostd, and Roost.app.")
     var from: String?
 
     @Option(name: .customLong("owner"), help: "Owner user name or uid.")
@@ -362,7 +363,7 @@ struct InstallOptions: ParsableArguments {
 struct Install: ParsableCommand, RoostAction {
     static let configuration = CommandConfiguration(
         commandName: "install",
-        abstract: "Install the CLI, roostd, both LaunchDaemons, and policy."
+        abstract: "Install the CLI, roostd, both LaunchDaemons, Roost.app, and policy."
     )
 
     @OptionGroup var globals: GlobalOptions
@@ -382,7 +383,7 @@ struct Install: ParsableCommand, RoostAction {
 struct Uninstall: ParsableCommand, RoostAction {
     static let configuration = CommandConfiguration(
         commandName: "uninstall",
-        abstract: "End any session, then remove roostd, both LaunchDaemons, and policy."
+        abstract: "End any session, then remove Roost.app, roostd, both LaunchDaemons, and policy."
     )
 
     @OptionGroup var globals: GlobalOptions

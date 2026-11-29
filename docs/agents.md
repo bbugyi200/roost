@@ -78,3 +78,7 @@ ssh mac zsh -lc 'roost uninstall --dry-run --json'
 
 Install refuses while a session is active. Uninstall ends the session first
 and will not remove the failsafe job unless the sleep flag is verified clear.
+Install also refuses when `--from` has no `Roost.app` (`→ just bundle`), and
+uninstall removes `/Applications/Roost.app` plus the owner's LaunchAgent after
+booting the agent out. A root owner skips the app half; uninstall without
+`--owner` reuses the installed policy's owner.

@@ -31,6 +31,21 @@ struct InstallTests {
         #expect(!failsafe.contains("KeepAlive"))
     }
 
+    @Test func agentPlistBytesAreStable() throws {
+        let layout = MachineLayout.production
+        let plist = LaunchdPlist.agent(executablePath: layout.appExecutablePath)
+        try assertGolden("plist-agent", plist)
+        #expect(plist == LaunchdPlist.agent(executablePath: layout.appExecutablePath))
+        #expect(plist.contains("<string>com.bbugyi.roost</string>"))
+        #expect(plist.contains("<string>/Applications/Roost.app/Contents/MacOS/Roost</string>"))
+        #expect(plist.contains("<key>RunAtLoad</key>"))
+        #expect(plist.contains("<key>SuccessfulExit</key>"))
+        #expect(plist.contains("<key>LimitLoadToSessionType</key>"))
+        #expect(plist.contains("<string>Aqua</string>"))
+        #expect(plist.contains("<key>ProcessType</key>"))
+        #expect(plist.contains("<string>Interactive</string>"))
+    }
+
     @Test func freshInstallPlanIsGolden() throws {
         let env = makeEnv()
         let text = run(
@@ -98,6 +113,7 @@ struct InstallTests {
         loadBoth(env)
         env.host.users["502"] = 502
         env.host.homes[502] = "/Users/other"
+        env.host.groups[502] = 20
         let result = run(
             ["install", "--dry-run", "--owner", "502", "--color", "never"], env: env)
         #expect(result.exitCode == 0)
@@ -186,10 +202,17 @@ struct InstallTests {
         #expect(
             env.fileSystem.observe("/Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist").exists)
         #expect(env.fileSystem.observe("/Library/Application Support/Roost/policy.json").exists)
+        #expect(env.fileSystem.observe("/Applications/Roost.app/Contents/MacOS/Roost").exists)
+        #expect(
+            env.fileSystem.observe(
+                "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+            ).exists)
         #expect(env.launchctl.loaded.contains(MachineLayout.roostdLabel))
         #expect(env.launchctl.loaded.contains(MachineLayout.failsafeLabel))
+        #expect(env.launchctl.loadedAgents.contains("gui/501/\(MachineLayout.appLabel)"))
         #expect(env.launchctl.log.contains("bootstrap \(MachineLayout.roostdLabel)"))
         #expect(env.launchctl.log.contains("kickstart \(MachineLayout.failsafeLabel)"))
+        #expect(env.launchctl.log.contains("bootstrap \(MachineLayout.appLabel) gui/501"))
         let policy = try JSONDecoder().decode(
             PolicyFile.self,
             from: env.fileSystem.observe("/Library/Application Support/Roost/policy.json")
@@ -212,8 +235,14 @@ struct InstallTests {
         #expect(result.exitCode == 0)
         #expect(env.session.endCalls == 1)
         #expect(!env.fileSystem.observe("/usr/local/bin/roost").exists)
+        #expect(!env.fileSystem.observe("/Applications/Roost.app/Contents/MacOS/Roost").exists)
+        #expect(
+            !env.fileSystem.observe(
+                "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"
+            ).exists)
         #expect(!env.launchctl.loaded.contains(MachineLayout.roostdLabel))
         #expect(!env.launchctl.loaded.contains(MachineLayout.failsafeLabel))
+        #expect(!env.launchctl.loadedAgents.contains("gui/501/\(MachineLayout.appLabel)"))
     }
 
     @Test func uninstallDeadSocketRunsFailsafe() {
@@ -325,6 +354,159 @@ struct InstallTests {
         #expect(changes.contains { ($0["action"] as? String) == "kickstart" })
     }
 
+    @Test func freshInstallPlansBundleReplaceAndAgentBootstrap() throws {
+        let env = makeEnv()
+        let object = try jsonObject(run(["install", "--dry-run", "-j"], env: env).stdout)
+        let changes = try #require(object["changes"] as? [[String: Any]])
+        #expect(
+            changes.contains {
+                ($0["action"] as? String) == "replace_bundle"
+                    && ($0["path"] as? String) == "/Applications/Roost.app"
+            })
+        #expect(
+            changes.contains {
+                ($0["action"] as? String) == "bootstrap"
+                    && ($0["label"] as? String) == "com.bbugyi.roost"
+                    && ($0["domain"] as? String) == "gui/501"
+            })
+        #expect(
+            changes.contains {
+                ($0["action"] as? String) == "kickstart"
+                    && ($0["label"] as? String) == "com.bbugyi.roost"
+                    && ($0["domain"] as? String) == "gui/501"
+            })
+        // System-domain entries carry no domain key, as before.
+        #expect(
+            changes.filter { ($0["action"] as? String) == "bootstrap" }.filter {
+                ($0["label"] as? String) == "com.bbugyi.roostd"
+            }.allSatisfy { $0["domain"] == nil })
+    }
+
+    @Test func freshInstallWithoutGuiDomainDefersAgent() throws {
+        let env = makeEnv()
+        env.launchctl.guiAvailable = false
+        let result = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("install-fresh-no-gui", result.stdout)
+        #expect(result.stdout.contains("replace_bundle"))
+        #expect(result.stdout.contains("agent loads at next login"))
+        #expect(!result.stdout.contains("gui/501"))
+    }
+
+    @Test func appOnlyUpgradeReplacesBundleAndReloadsAgent() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        env.payload.appFiles[1] = AppBundleFile(
+            relativePath: "Contents/MacOS/Roost", contents: Data("roost-app-bin-v2\n".utf8),
+            isExecutable: true)
+        let result = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("install-app-upgrade", result.stdout)
+        #expect(result.stdout.contains("replace_bundle"))
+        #expect(result.stdout.contains("/Applications/Roost.app"))
+        #expect(result.stdout.contains("bootout"))
+        #expect(result.stdout.contains("com.bbugyi.roost"))
+        #expect(!result.stdout.contains("com.bbugyi.roostd.plist"))
+    }
+
+    @Test func staleExtraFileTriggersReplace() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        try! env.fileSystem.write(
+            "/Applications/Roost.app/Contents/Resources/stale.txt", data: Data("stale\n".utf8),
+            mode: 0o644, uid: 0, gid: 0)
+        let result = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.contains("replace_bundle"))
+    }
+
+    @Test func rootOwnerSkipsAppHalf() throws {
+        let env = makeEnv()
+        let result = run(
+            ["install", "--dry-run", "--owner", "0", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("install-root-skip", result.stdout)
+        #expect(result.stdout.contains("app skipped"))
+        #expect(result.stdout.contains("owner is root"))
+        #expect(!result.stdout.contains("replace_bundle"))
+        #expect(!result.stdout.contains("Roost.app"))
+        // The system-only plan carries no domain keys and no app entries.
+        let object = try jsonObject(
+            run(["install", "--dry-run", "--owner", "0", "-j"], env: env)
+                .stdout)
+        let changes = try #require(object["changes"] as? [[String: Any]])
+        #expect(!changes.contains { ($0["action"] as? String) == "replace_bundle" })
+        #expect(changes.allSatisfy { $0["domain"] == nil })
+    }
+
+    @Test func missingAppBundleRefuses() throws {
+        let env = makeEnv()
+        env.payload.appFiles = []
+        let result = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 1)
+        #expect(result.stdout.contains("has no Roost.app"))
+        #expect(result.stdout.contains("just bundle"))
+    }
+
+    @Test func uninstallWithAppRemovesBundleAndAgent() throws {
+        let env = makeEnv()
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        let result = run(["uninstall", "--dry-run", "--color", "never"], env: env)
+        #expect(result.exitCode == 0)
+        try assertGolden("uninstall-app", result.stdout)
+        #expect(result.stdout.contains("com.bbugyi.roost"))
+        #expect(result.stdout.contains("gui/501"))
+        #expect(result.stdout.contains("/Applications/Roost.app"))
+        #expect(
+            result.stdout.contains(
+                "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist"))
+    }
+
+    @Test func uninstallFallsBackToStoredPolicyOwner() throws {
+        let env = makeEnv()
+        env.host.uid = 502
+        env.host.euid = 502
+        env.host.homes[502] = "/Users/other"
+        env.host.groups[502] = 20
+        seedDesired(env, roostd: roostdV1)
+        loadBoth(env)
+        // No --owner: the installed policy.json names 501.
+        let result = run(["uninstall", "--dry-run", "-j"], env: env)
+        #expect(result.exitCode == 0)
+        let object = try jsonObject(result.stdout)
+        #expect(object["owner_uid"] as? Int == 501)
+    }
+
+    @Test func applyBundleReplaceSwapsTreeAtomically() throws {
+        let env = makeEnv()
+        env.host.euid = 0
+        env.host.sudoUID = 501
+        env.session.snapshot = StateSnapshot(
+            daemon: DaemonInfo(version: RoostCLI.version, reachable: true))
+        let install = run(["install", "--yes", "--color", "never"], env: env)
+        #expect(install.exitCode == 0)
+        let appExe = env.fileSystem.observe("/Applications/Roost.app/Contents/MacOS/Roost")
+        #expect(appExe.exists)
+        #expect(appExe.mode == 0o755)
+        #expect(appExe.uid == 0)
+        let plist = env.fileSystem.observe(
+            "/Users/bbugyi/Library/LaunchAgents/com.bbugyi.roost.plist")
+        #expect(plist.exists)
+        #expect(plist.mode == 0o644)
+        #expect(plist.uid == 501)
+        #expect(plist.gid == 20)
+        #expect(env.launchctl.loadedAgents.contains("gui/501/\(MachineLayout.appLabel)"))
+        #expect(!env.fileSystem.observe("/Applications/.Roost.app.new").exists)
+        #expect(!env.fileSystem.observe("/Applications/.Roost.app.old").exists)
+        // A second apply converges with no further actions.
+        let again = run(["install", "--dry-run", "--color", "never"], env: env)
+        #expect(again.exitCode == 0)
+        #expect(again.stdout.contains("Already converged"))
+    }
+
     private func run(
         _ arguments: [String], env: TestInstallEnv, config: Config? = nil
     ) -> CLIResult {
@@ -375,10 +557,30 @@ struct InstallTests {
             try! env.fileSystem.write(
                 file.path, data: file.contents, mode: file.mode, uid: file.uid, gid: file.gid)
         }
+        seedApp(env)
+    }
+
+    private func seedApp(
+        _ env: TestInstallEnv, home: String = "/Users/bbugyi", uid: UInt32 = 501,
+        gid: UInt32 = 20
+    ) {
+        let layout = MachineLayout.production
+        let files = InstallPlanner.desiredAppFiles(
+            layout: layout, appFiles: FakeInstallPayload.sampleAppFiles())
+        for file in files {
+            try! env.fileSystem.write(
+                file.path, data: file.contents, mode: file.mode, uid: file.uid, gid: file.gid)
+        }
+        let plist = InstallPlanner.desiredAgentPlist(
+            layout: layout, plistPath: layout.agentPlistPath(homeDirectory: home), ownerUID: uid,
+            ownerGID: gid, executablePath: layout.appExecutablePath)
+        try! env.fileSystem.write(
+            plist.path, data: plist.contents, mode: plist.mode, uid: plist.uid, gid: plist.gid)
     }
 
     private func loadBoth(_ env: TestInstallEnv) {
         env.launchctl.loaded = [MachineLayout.roostdLabel, MachineLayout.failsafeLabel]
+        env.launchctl.loadedAgents = ["gui/501/\(MachineLayout.appLabel)"]
     }
 
     private func jsonObject(_ text: String) throws -> [String: Any] {
@@ -459,38 +661,93 @@ private final class FakeInstallFileSystem: InstallFileSystem, @unchecked Sendabl
     }
 
     func ensureDirectory(_ path: String, mode: UInt16, uid: UInt32, gid: UInt32) throws {
-        if files[path] == nil {
-            files[path] = Entry(
+        // Mirror FileManager's withIntermediateDirectories: create parents too.
+        var current = path
+        var chain: [String] = [current]
+        while current != "/" {
+            current = URL(fileURLWithPath: current).deletingLastPathComponent().path
+            chain.append(current)
+        }
+        for directory in chain.reversed() where files[directory] == nil {
+            files[directory] = Entry(
                 data: Data(), mode: mode, uid: uid, gid: gid, isDirectory: true)
         }
+    }
+
+    func listTree(_ root: String) -> [ObservedFile] {
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        return files.keys.filter { $0.hasPrefix(prefix) }.sorted().compactMap { path in
+            guard let entry = files[path], !entry.isDirectory else { return nil }
+            return observe(path)
+        }
+    }
+
+    func move(_ from: String, to: String) throws {
+        let fromPrefix = from.hasSuffix("/") ? from : from + "/"
+        var moved: [String: Entry] = [:]
+        for (key, entry) in files where key == from || key.hasPrefix(fromPrefix) {
+            let suffix = String(key.dropFirst(from.count))
+            moved[to + suffix] = entry
+        }
+        guard !moved.isEmpty else {
+            throw InstallFailure.io("move \(from) -> \(to): no such file")
+        }
+        for key in files.keys where key == from || key.hasPrefix(fromPrefix) { files[key] = nil }
+        for (key, entry) in moved { files[key] = entry }
     }
 }
 
 private final class FakeLaunchctl: InstallLaunchctl, @unchecked Sendable {
     var loaded: Set<String> = []
+    /// Agent jobs keyed as `gui/<uid>/<label>`.
+    var loadedAgents: Set<String> = []
+    var guiAvailable = true
     var log: [String] = []
 
-    func isLoaded(_ label: String) -> Bool { loaded.contains(label) }
-
-    func bootout(_ label: String) throws {
-        loaded.remove(label)
-        log.append("bootout \(label)")
+    func isLoaded(_ label: String, domain: String?) -> Bool {
+        if let domain { return loadedAgents.contains("\(domain)/\(label)") }
+        return loaded.contains(label)
     }
 
-    func bootstrap(label: String, plist: String) throws {
-        _ = plist
-        loaded.insert(label)
-        log.append("bootstrap \(label)")
-    }
-
-    func kickstart(_ label: String) throws {
-        log.append("kickstart \(label)")
-    }
-
-    func printJob(_ label: String) throws {
-        if !loaded.contains(label) {
-            throw InstallFailure.io("not loaded \(label)")
+    func bootout(_ label: String, domain: String?) throws {
+        if let domain {
+            loadedAgents.remove("\(domain)/\(label)")
+            log.append("bootout \(label) \(domain)")
+        } else {
+            loaded.remove(label)
+            log.append("bootout \(label)")
         }
+    }
+
+    func bootstrap(label: String, plist: String, domain: String?) throws {
+        _ = plist
+        if let domain {
+            loadedAgents.insert("\(domain)/\(label)")
+            log.append("bootstrap \(label) \(domain)")
+        } else {
+            loaded.insert(label)
+            log.append("bootstrap \(label)")
+        }
+    }
+
+    func kickstart(_ label: String, domain: String?) throws {
+        if let domain {
+            log.append("kickstart \(label) \(domain)")
+        } else {
+            log.append("kickstart \(label)")
+        }
+    }
+
+    func printJob(_ label: String, domain: String?) throws {
+        let loaded = isLoaded(label, domain: domain)
+        if !loaded {
+            throw InstallFailure.io("not loaded \(domain.map { "\($0)/" } ?? "")\(label)")
+        }
+    }
+
+    func guiDomainAvailable(uid: UInt32) -> Bool {
+        _ = uid
+        return guiAvailable
     }
 }
 
@@ -502,6 +759,7 @@ private final class FakeInstallHost: InstallHost, @unchecked Sendable {
     var executablePath = "/from/roost"
     var executableDirectory = "/from"
     var homes: [UInt32: String] = [501: "/Users/bbugyi"]
+    var groups: [UInt32: UInt32] = [501: 20]
     var users: [String: UInt32] = ["bbugyi": 501]
     var confirmResult = true
 
@@ -511,6 +769,8 @@ private final class FakeInstallHost: InstallHost, @unchecked Sendable {
         if let mapped = users[spec] { return mapped }
         return UInt32(spec)
     }
+
+    func primaryGroup(forUID uid: UInt32) -> UInt32? { groups[uid] }
 
     func confirm(_ prompt: String) -> Bool {
         _ = prompt
@@ -547,17 +807,33 @@ private final class FakeSessionProbe: InstallSessionProbe, @unchecked Sendable {
 private final class FakeInstallPayload: InstallPayload, @unchecked Sendable {
     var roost: Data
     var roostd: Data
+    var appFiles: [AppBundleFile]
     var loadError: InstallFailure?
 
-    init(roost: Data, roostd: Data) {
+    init(roost: Data, roostd: Data, appFiles: [AppBundleFile]? = nil) {
         self.roost = roost
         self.roostd = roostd
+        self.appFiles = appFiles ?? Self.sampleAppFiles()
+    }
+
+    static func sampleAppFiles() -> [AppBundleFile] {
+        [
+            AppBundleFile(
+                relativePath: "Contents/Info.plist", contents: Data("info-plist\n".utf8),
+                isExecutable: false),
+            AppBundleFile(
+                relativePath: "Contents/MacOS/Roost", contents: Data("roost-app-bin\n".utf8),
+                isExecutable: true),
+            AppBundleFile(
+                relativePath: "Contents/Resources/AppIcon.icns", contents: Data("icns\n".utf8),
+                isExecutable: false),
+        ]
     }
 
     func load(from directory: String) throws -> InstallBinaries {
         if let loadError { throw loadError }
         _ = directory
-        return InstallBinaries(roost: roost, roostd: roostd)
+        return InstallBinaries(roost: roost, roostd: roostd, appFiles: appFiles)
     }
 }
 

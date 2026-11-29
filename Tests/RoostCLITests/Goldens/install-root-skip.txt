@@ -1,0 +1,15 @@
+ ✓ roost install plan · b6caef51c9b4f21688921a47c6b5b14fc44af32fe5f5f6d5ea70b47b6df32eae
+   write     /usr/local/bin/roost  0755 root:wheel
+   write     /usr/local/libexec/roost/roostd  0755 root:wheel
+   write     /Library/LaunchDaemons/com.bbugyi.roostd.plist  0644 root:wheel
+   write     /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist  0644 root:wheel
+   write     /Library/Application Support/Roost/policy.json  0644 root:wheel
+            max_duration  8h
+            min_floor  10%
+            owner_uid  0
+   bootstrap com.bbugyi.roostd  /Library/LaunchDaemons/com.bbugyi.roostd.plist
+   kickstart com.bbugyi.roostd
+   bootstrap com.bbugyi.roost-failsafe  /Library/LaunchDaemons/com.bbugyi.roost-failsafe.plist
+   kickstart com.bbugyi.roost-failsafe
+app skipped · owner is root
+   → sudo /from/roost install --yes --expect-plan b6caef51c9b4f21688921a47c6b5b14fc44af32fe5f5f6d5ea70b47b6df32eae --from /from --owner 0

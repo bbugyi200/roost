@@ -185,6 +185,12 @@ public enum Renderer {
         for action in plan.actions {
             lines.append(contentsOf: actionLines(action, plan: plan, theme: theme))
         }
+        if plan.kind == .install, plan.appSkipped {
+            lines.append(theme.paint(Copy.installAppSkippedRoot(), .dim))
+        }
+        if plan.agentNextLogin {
+            lines.append(theme.paint(Copy.installAgentNextLogin(), .dim))
+        }
         if showSudo {
             lines.append(theme.hint(sudoArgv.joined(separator: " ")))
         }
@@ -194,7 +200,10 @@ public enum Renderer {
     private static func actionLines(
         _ action: InstallAction, plan: InstallPlan, theme: Theme
     ) -> [String] {
-        let verb = action.kind.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)
+        // Pad short verbs to the historical width; never truncate longer ones.
+        let raw = action.kind.rawValue
+        let verb =
+            raw.count < 9 ? raw.padding(toLength: 9, withPad: " ", startingAt: 0) : raw
         switch action.kind {
         case .write:
             guard let path = action.path,
@@ -212,10 +221,19 @@ public enum Renderer {
         case .remove:
             return ["   \(verb) \(action.path ?? "")"]
         case .bootout, .kickstart:
-            return ["   \(verb) \(action.label ?? "")"]
+            return ["   \(verb) \(action.label ?? "")\(domainSuffix(action, theme: theme))"]
         case .bootstrap:
-            return ["   \(verb) \(action.label ?? "")  \(action.path ?? "")"]
+            return [
+                "   \(verb) \(action.label ?? "")  \(action.path ?? "")\(domainSuffix(action, theme: theme))"
+            ]
+        case .replaceBundle:
+            return ["   \(verb) \(action.path ?? "")"]
         }
+    }
+
+    private static func domainSuffix(_ action: InstallAction, theme: Theme) -> String {
+        guard let domain = action.domain else { return "" }
+        return theme.paint("  \(domain)", .dim)
     }
 
     private static func policyLines(_ plan: InstallPlan, theme: Theme) -> [String] {
