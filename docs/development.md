@@ -77,10 +77,13 @@ also bundles on the host and prints `staged <host>:<dir>/roost`,
 
 `auto` (the default) signs with the `Roost Local` identity when its dedicated
 keychain exists, otherwise ad-hoc. `--sign adhoc|local` forces one.
-Ad-hoc is the default path; whether notifications survive two consecutive
-rebuilds with it is decided by the `mac` phase. CI proves both paths: it
-bundles ad-hoc, then re-signs a copy with the temp `Roost Local` identity and
-asserts `Authority=Roost Local`.
+`codesign` has no `--keychain` flag: it finds identities through the user
+keychain search list, so local signing prepends the dedicated keychain to that
+list transiently (trap-restored, even on failure) and `cert.sh` itself never
+touches the list. Ad-hoc is the default path; whether notifications survive two
+consecutive rebuilds with it is decided by the `mac` phase. CI proves both
+paths: it bundles ad-hoc, then re-signs a copy with the temp `Roost Local`
+identity and asserts `Authority=Roost Local`.
 
 ## Cert
 

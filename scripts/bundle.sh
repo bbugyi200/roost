@@ -133,9 +133,42 @@ fi
 rm -rf "$DEST"
 mv "$STAGE" "$DEST"
 
-# Sign.
+# Sign. codesign has no --keychain flag: it finds identities through the user
+# keychain search list. For local signing, prepend the dedicated keychain to
+# the user search list transiently and restore it before exiting (trap-guarded,
+# so even a signing failure restores the list). cert.sh itself never touches
+# the search list.
+SAVED_SEARCH_LIST=""
+restore_search_list() {
+    if [ -n "$SAVED_SEARCH_LIST" ] && [ -f "$SAVED_SEARCH_LIST" ]; then
+        orig=()
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            orig=("${orig[@]}" "$line")
+        done < "$SAVED_SEARCH_LIST"
+        security list-keychains -d user -s "${orig[@]}" 2>/dev/null || true
+        rm -f "$SAVED_SEARCH_LIST"
+        SAVED_SEARCH_LIST=""
+    fi
+}
 if [ "$WANT" = "local" ]; then
-    codesign --force --sign "$IDENT_SHA" --keychain "$KEYCHAIN" "$DEST" || fail "codesign (Roost Local) failed"
+    SAVED_SEARCH_LIST="$(mktemp "${TMPDIR:-/tmp}/roost-search-list.XXXXXX")"
+    trap restore_search_list EXIT
+    # Current user search list, one unquoted path per line.
+    cur=()
+    while IFS= read -r line; do
+        path="$(printf '%s' "$line" | sed 's/^ *"//;s/" *$//')"
+        [ -n "$path" ] || continue
+        cur=("${cur[@]}" "$path")
+        printf '%s\n' "$path" >> "$SAVED_SEARCH_LIST"
+    done <<EOF
+$(security list-keychains -d user 2>/dev/null || true)
+EOF
+    security list-keychains -d user -s "$KEYCHAIN" "${cur[@]}" 2>/dev/null \
+        || fail "cannot stage signing keychain in search list"
+    codesign --force --sign "$IDENT_SHA" "$DEST" || fail "codesign (Roost Local) failed"
+    restore_search_list
+    trap - EXIT
 else
     codesign --force --sign - "$DEST" || fail "codesign (ad-hoc) failed"
 fi
