@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix `roost install` hanging forever on a Mac with a GUI session: the
+  launchctl seam piped stdout and waited before reading it, so the
+  `launchctl print gui/<uid>` domain probe (over 100 KB) filled the pipe and
+  deadlocked. Discard stdout and drain stderr before waiting. Fix the macOS CI
+  gallery step, which passed `dir=…` as a literal path to `just gallery`.
 - Add the live menu-bar app shell: accessory lifecycle and single-instance handling,
   a status item and lazy popover, the live subscribe connection with reconnect backoff,
   recent-session and configuration menu actions, keyboard shortcuts, first-run

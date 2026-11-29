@@ -447,23 +447,24 @@ struct SocketInstallProbe: InstallSessionProbe {
             "\(domain ?? "system")/\(label)"
         }
 
+        /// Runs launchctl and returns its status. stdout is discarded: nothing
+        /// reads it, and `launchctl print gui/<uid>` writes over 100 KB, which
+        /// fills a pipe and deadlocks a parent that waits before reading.
+        /// stderr is drained to EOF before the wait for the same reason.
         private func run(_ argv: [String]) throws -> Int32 {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: argv[0])
             process.arguments = Array(argv.dropFirst())
             process.environment = ["PATH": "/bin:/usr/bin"]
-            let stdout = Pipe()
             let stderr = Pipe()
-            process.standardOutput = stdout
+            process.standardOutput = FileHandle.nullDevice
             process.standardError = stderr
             try process.run()
+            let errorData = stderr.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             let status = process.terminationStatus
             if status != 0 {
-                let message =
-                    String(
-                        data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8
-                    ) ?? ""
+                let message = String(data: errorData, encoding: .utf8) ?? ""
                 throw InstallFailure.io("\(argv.joined(separator: " ")): \(message)")
             }
             return status
