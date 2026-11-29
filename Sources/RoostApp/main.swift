@@ -134,7 +134,9 @@ final class LiveAppModel {
             )
         }
         if state.isProblem != oldProblem {
-            appLogger.notice("daemon problem state changed: \(self.state.isProblem, privacy: .public)")
+            appLogger.notice(
+                "daemon problem state changed: \(self.state.isProblem, privacy: .public)"
+            )
         }
         execute(result.1)
         onStateChange?()
