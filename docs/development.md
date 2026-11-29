@@ -131,10 +131,29 @@ keychain exists, otherwise ad-hoc. `--sign adhoc|local` forces one.
 `codesign` has no `--keychain` flag: it finds identities through the user
 keychain search list, so local signing prepends the dedicated keychain to that
 list transiently (trap-restored, even on failure) and `cert.sh` itself never
-touches the list. Ad-hoc is the default path; whether notifications survive two
-consecutive rebuilds with it is decided by the `mac` phase. CI proves both
-paths: it bundles ad-hoc, then re-signs a copy with the temp `Roost Local`
-identity and asserts `Authority=Roost Local`.
+touches the list. Ad-hoc is the default path. CI proves both paths: it bundles
+ad-hoc, then re-signs a copy with the temp `Roost Local` identity and asserts
+`Authority=Roost Local`.
+
+**Ad-hoc keeps the notification grant across rebuilds.** On the MacBook
+(macOS 26.5, build 25F71), roost `d1acf89` was bundled ad-hoc three times with
+only `CFBundleVersion` changed, then installed in order with `roost install`:
+
+| Build | CDHash | `Roost --notification-status --json` after install |
+| --- | --- | --- |
+| 38 | `5fd14e3399c07af6d951afd7b47bfd96ddefc71d` | `authorized`, `alert` (after Bryan allowed it once) |
+| 39 | `a77977513f8ade2c0e14a84dc582bfe86c3ce072` | `authorized`, `alert`, no new prompt |
+| 40 | `03ff6024bfb780fc9abc243fbdaba800c0d7968e` | `authorized`, `alert`, no new prompt |
+
+On this macOS the grant followed the bundle ID (`com.bbugyi.roost`) through
+three different cdhashes, so ad-hoc stays the default and `just cert` with
+`--sign local` is only a fallback. Re-run the
+two-rebuild check if a later macOS starts prompting again after a reinstall.
+
+On macOS 26 the per-app setting is System Settings › Notifications › Roost ›
+**Alert Style**: **Persistent** is the alert style (`alert_style: alert`, banners
+stay until acted on) and **Temporary** is the banner style
+(`alert_style: banner`). There is no option named "Alerts".
 
 ## Cert
 

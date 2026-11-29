@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Record the signing outcome in `docs/development.md` › Signing: on macOS 26.5
+  an ad-hoc build kept its notification grant (`authorized`, `alert`) across
+  two consecutive rebuilds and reinstalls with new cdhashes, so ad-hoc stays
+  the default and `just cert` with `--sign local` stays a fallback. Name the
+  macOS 26 setting **Alert Style: Persistent** (alert) or **Temporary**
+  (banner).
 - Add Roost.app notifications. In the bundle context, the app registers the
   `START`, `WARN`, and `STOP` categories and posts each planned banner. It
   acknowledges an event only after the post succeeds with `authorized` or
