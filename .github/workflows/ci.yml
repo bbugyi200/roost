@@ -38,6 +38,41 @@ jobs:
           tool: just
       - name: Run the full gate
         run: just check
+      - name: Build the app bundle (ad-hoc)
+        run: just bundle
+      - name: Verify the app bundle
+        run: |
+          bin="$(swift build -c release --show-bin-path)"
+          app="$bin/Roost.app"
+          test -d "$app" || { echo "missing $app" >&2; exit 1; }
+          codesign --verify --strict --verbose=2 "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          bid="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
+          test "$bid" = "com.bbugyi.roost" || { echo "bundle id: $bid" >&2; exit 1; }
+          lsui="$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")"
+          test "$lsui" = "true" || { echo "LSUIElement: $lsui" >&2; exit 1; }
+          vers="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          test -n "$vers" || { echo "missing CFBundleShortVersionString" >&2; exit 1; }
+          build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")"
+          test -n "$build" || { echo "missing CFBundleVersion" >&2; exit 1; }
+          echo "bundle ok: $bid $vers ($build)"
+      - name: Certify and re-sign with the temp Roost Local identity
+        run: |
+          export ROOST_SIGNING_KEYCHAIN="$RUNNER_TEMP/roost-signing.keychain-db"
+          export ROOST_SIGNING_PASSWORD_FILE="$RUNNER_TEMP/roost-signing.pass"
+          scripts/cert.sh
+          scripts/cert.sh # idempotent second run
+          bin="$(swift build -c release --show-bin-path)"
+          mkdir -p "$RUNNER_TEMP/resign"
+          scripts/bundle.sh --bin-dir "$bin" --out "$RUNNER_TEMP/resign" --sign local
+          codesign -dv --verbose=4 "$RUNNER_TEMP/resign/Roost.app" 2>&1 | tee "$RUNNER_TEMP/codesign-local.txt"
+          grep -q "Authority=Roost Local" "$RUNNER_TEMP/codesign-local.txt" || { echo "missing Roost Local authority" >&2; exit 1; }
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/resign/Roost.app"
+      - name: Delete the temp signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/roost-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/roost-signing.pass"
       - name: Verify the read-only roostd probe
         run: |
           flag_before="$(ioreg -r -c IOPMrootDomain -d 1 2>/dev/null | grep -F '"SleepDisabled"' || true)"

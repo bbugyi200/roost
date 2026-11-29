@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the Roost.app bundle tooling: `packaging/Info.plist.in`,
+  `scripts/bundle.sh` (ad-hoc or Roost Local signing) with `just bundle`,
+  `scripts/cert.sh` with `just cert`, the code-drawn app icon
+  (`scripts/make-icon.swift`, `just icon`, `packaging/AppIcon.icns`,
+  `docs/gallery/app-icon.png`), and `remote.sh` staging of `Roost.app`. Make
+  `just check` run `swift test` on the Mac under Command Line Tools, and add
+  macOS CI bundle and temp-keychain cert checks.
 - Fix `roost status --watch` to print each frame as it arrives instead of
   only after the stream ends.
 - Add the macOS `e2e.yml` CI job and `scripts/e2e.sh`: install the release

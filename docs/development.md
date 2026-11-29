@@ -29,11 +29,16 @@ are forwarded to `roost` (default `status`).
 
 ## macOS
 
-The full gate runs on the Mac the same way (`just check`), plus the macOS CI job.
-The CI job also runs `roostd probe --json`, validates the schema and unknown VM
-lid reading, and confirms the `SleepDisabled` IORegistry line did not change. The
-probe is read-only and does not require root. The Mac may not have `just`, so
-remote steps use repo scripts, not recipes.
+`just check` is the full gate on the Mac too. Under Command Line Tools only,
+`just test` adds `-F` and `rpath` flags for
+`/Library/Developer/CommandLineTools/Library/Developer/Frameworks` (Testing)
+and `/Library/Developer/CommandLineTools/Library/Developer/usr/lib`
+(`lib_TestingInterop`), only when `xcode-select -p` points at CLT. macOS tests
+also run in the macOS CI job, which uses the same gate. The CI job also runs
+`roostd probe --json`, validates the schema and unknown VM lid reading, and
+confirms the `SleepDisabled` IORegistry line did not change. The probe is
+read-only and does not require root. The Mac may not have `just`, so remote
+steps use repo scripts, not recipes.
 
 ## Reaching the Mac
 
@@ -55,11 +60,47 @@ just remote-build mac
 ssh mac zsh -lc 'cd ~/.cache/roost/src/<sha> && .build/release/roostd probe --json'
 ```
 
+## Bundling
+
+`packaging/Info.plist.in` is the bundle template (`com.bbugyi.roost`,
+`LSUIElement`, `@VERSION@` from `RoostCore.version`, `@BUILD@` from
+`git rev-list --count HEAD`). `scripts/bundle.sh --bin-dir DIR [--out DIR]
+[--build N] [--sign auto|adhoc|local]` assembles `Roost.app` next to `roost`
+and `roostd` in the release bin dir (the installer's `--from`), runs
+`plutil -lint`, signs, and verifies with `codesign --verify --strict`. It
+prints `bundle <path> signed <adhoc|Roost Local> cdhash <hash>`.
+`just bundle` (macOS) builds release and bundles. `scripts/remote.sh build mac`
+also bundles on the host and prints `staged <host>:<dir>/roost`,
+`…/roostd`, `…/Roost.app`, and `from <host>:<dir>`.
+
 ## Signing
 
-Try ad-hoc signing first. If notification authorization fails or does not survive two
-consecutive rebuilds, the `app` phase documents the self-signed "Roost Local"
-keychain outcome here.
+`auto` (the default) signs with the `Roost Local` identity when its dedicated
+keychain exists, otherwise ad-hoc. `--sign adhoc|local` forces one.
+Ad-hoc is the default path; whether notifications survive two consecutive
+rebuilds with it is decided by the `mac` phase. CI proves both paths: it
+bundles ad-hoc, then re-signs a copy with the temp `Roost Local` identity and
+asserts `Authority=Roost Local`.
+
+## Cert
+
+`scripts/cert.sh` (`just cert`) is idempotent. It creates a self-signed
+`Roost Local` code-signing certificate (RSA 2048, codeSigning EKU, 10 years)
+and imports it into `~/Library/Keychains/roost-signing.keychain-db` with
+`-T /usr/bin/codesign`, plus `set-key-partition-list` and no-auto-lock
+`set-keychain-settings`. The password lives in
+`~/Library/Application Support/Roost/signing/keychain.pass` (0600) and is
+never printed. It adds no trust settings and never touches the keychain search
+list. Overrides for tests: `ROOST_SIGNING_KEYCHAIN`,
+`ROOST_SIGNING_PASSWORD_FILE`. Never run it on Bryan's Mac outside the `mac`
+phase.
+
+## Icon
+
+`scripts/make-icon.swift` (`just icon`, macOS, runs under CLT) draws the icon
+with CoreGraphics/AppKit — twilight-indigo squircle, original bird silhouette
+on a closed-laptop bar, amber `#FFC777` pilot light, no SF Symbols — and builds
+`packaging/AppIcon.icns` plus `docs/gallery/app-icon.png` (1024 px).
 
 ## End-to-end job
 

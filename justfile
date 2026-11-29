@@ -16,9 +16,19 @@ format:
 build:
     swift build
 
-# Run the test suite.
+# Run the test suite (adds CLT Testing framework flags on the Mac when needed).
 test:
-    swift test --no-parallel
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=(--no-parallel)
+    if command -v xcode-select >/dev/null 2>&1; then
+        if xcode-select -p 2>/dev/null | grep -q "CommandLineTools"; then
+            fw="/Library/Developer/CommandLineTools/Library/Developer/Frameworks"
+            interop="/Library/Developer/CommandLineTools/Library/Developer/usr/lib"
+            args+=(-Xswiftc -F -Xswiftc "$fw" -Xlinker -rpath -Xlinker "$fw" -Xlinker -rpath -Xlinker "$interop")
+        fi
+    fi
+    swift test "${args[@]}"
 
 # Run the canonical formatting, build, and test gate.
 check: fmt build test
@@ -52,6 +62,22 @@ demo scenario *args:
         extra=(status)
     fi
     ROOST_SOCKET="$sock" .build/debug/roost "${extra[@]}"
+
+# Build the release bundle: Roost.app next to roost and roostd (macOS).
+bundle *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    swift build -c release
+    bin="$(swift build -c release --show-bin-path)"
+    scripts/bundle.sh --bin-dir "$bin" {{ args }}
+
+# Create the self-signed "Roost Local" code-signing identity (macOS).
+cert:
+    scripts/cert.sh
+
+# Draw the app icon and build packaging/AppIcon.icns plus the gallery PNG (macOS).
+icon:
+    swift scripts/make-icon.swift
 
 # Stage this revision on HOST and build it in release mode there.
 remote-build host:
