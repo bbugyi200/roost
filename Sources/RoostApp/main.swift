@@ -465,7 +465,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
             let monitoredEvent = MonitoredEvent(value: event)
-            MainActor.assumeIsolated {
+            MainActor.assumeIsolated { () -> NSEvent? in
                 let event = monitoredEvent.value
                 guard let self, self.popover?.isShown == true else { return event }
                 let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
