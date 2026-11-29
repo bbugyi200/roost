@@ -1,0 +1,219 @@
+PANEL PRESENTATIONS
+
+[off] off
+title=Roost
+subtitle=Closing the lid sleeps the Mac.
+countdown=—
+leftUntil=—
+progress=—
+battery=82% · On battery
+projection=—
+power=On battery · Lid open
+heat=Normal
+ssh=—
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stay awake with lid closed [enabled]
+footer=Ends 4:50 PM or at 20% battery, whichever comes first. / Start, then close the lid.
+custom=—
+customError=—
+install=—
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost: off — closing the lid sleeps the Mac
+
+[custom-entry] custom-entry
+title=Roost
+subtitle=Closing the lid sleeps the Mac.
+countdown=—
+leftUntil=—
+progress=—
+battery=82% · On battery
+projection=—
+power=On battery · Lid open
+heat=Normal
+ssh=—
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | 2h | 4h | ●Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stay awake with lid closed [enabled]
+footer=Ends 3:35 PM or at 20% battery, whichever comes first. / Start, then close the lid.
+custom=Ends 3:35 PM
+customError=—
+install=—
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost: off — closing the lid sleeps the Mac
+
+[below-floor] below-floor
+title=Roost
+subtitle=Closing the lid sleeps the Mac.
+countdown=—
+leftUntil=—
+progress=—
+battery=18% · On battery
+projection=—
+power=On battery · Lid open
+heat=Normal
+ssh=—
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stay awake with lid closed [disabled]
+footer=Battery is at 18% — plug in or pick a lower floor
+custom=—
+customError=—
+install=—
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost: off — closing the lid sleeps the Mac
+
+[not-installed] not-installed
+title=Roost is not installed
+subtitle=Roost can’t reach the daemon
+countdown=—
+leftUntil=—
+progress=—
+battery=—
+projection=—
+power=—
+heat=—
+ssh=—
+last=—
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=— [disabled]
+footer=sudo roost install
+custom=—
+customError=—
+install=sudo roost install
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost can’t reach the daemon
+
+[on] on
+title=Awake with lid closed
+subtitle=—
+countdown=1:42:10
+leftUntil=left · until 4:32 PM
+progress=0.561
+battery=61% · stops at 20%
+projection=≈ 4:10 PM at this rate
+power=On battery · Lid closed
+heat=Normal
+ssh=athena (2), apollo
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stop ▾ [enabled]
+footer=+30 min / +1 hour
+custom=—
+customError=—
+install=—
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=false
+voiceOver=Roost: awake with the lid closed until 4:32 PM or 20% battery
+
+[ending-soon] ending-soon
+title=Awake with lid closed
+subtitle=—
+countdown=5:00
+leftUntil=left · until 2:55 PM
+progress=0.059
+battery=61% · stops at 20%
+projection=≈ 4:10 PM at this rate
+power=On battery · Lid closed
+heat=Normal
+ssh=athena (2), apollo
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stop ▾ [enabled]
+footer=+30 min / +1 hour
+custom=—
+customError=—
+install=—
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=false
+voiceOver=Roost: awake with the lid closed until 2:55 PM or 20% battery
+
+[problem] problem
+title=Roost can’t reach the daemon
+subtitle=—
+countdown=—
+leftUntil=—
+progress=—
+battery=—
+projection=—
+power=—
+heat=—
+ssh=—
+last=—
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=— [disabled]
+footer=sudo roost install
+custom=—
+customError=—
+install=sudo roost install
+allow=—
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost can’t reach the daemon
+
+[first-run] first-run
+title=Roost keeps this Mac awake with the lid closed, for a while.
+subtitle=Pick how long, close the lid, and it goes to sleep on its own when time is up or the battery gets low. Keep it on a desk, not in a bag.
+countdown=—
+leftUntil=—
+progress=—
+battery=82% · On battery
+projection=—
+power=On battery · Lid open
+heat=Normal
+ssh=—
+last=Tue 2:00–3:47 PM · Battery reached the 20% floor. · slept
+durations=30m | 1h | ●2h | 4h | Custom…
+floors=10% | ●20% | 30% | 50%
+button=Stay awake with lid closed [enabled]
+footer=Start, then close the lid.
+custom=—
+customError=—
+install=—
+allow=Allow notifications
+menu=Recent sessions | Open config | About | Quit
+stopMenu=Stop | Stop & Sleep
+quitVisible=true
+voiceOver=Roost: off — closing the lid sleeps the Mac
+
+STATUS ITEM PRESENTATIONS
+
+[off] glyph=bird countdown=— tint=none badge=none
+tooltip=Roost: off — closing the lid sleeps the Mac
+voiceOver=Roost: off — closing the lid sleeps the Mac
+
+[on] glyph=bird.fill countdown=1:42 tint=none badge=none
+tooltip=Roost: awake with the lid closed until 4:32 PM or 20% battery
+voiceOver=Roost: awake with the lid closed until 4:32 PM or 20% battery
+
+[ending-soon] glyph=bird.fill countdown=0:05 tint=orange badge=none
+tooltip=Roost: awake with the lid closed until 2:55 PM or 20% battery
+voiceOver=Roost: awake with the lid closed until 2:55 PM or 20% battery
+
+[problem] glyph=bird countdown=— tint=none badge=exclamationmark
+tooltip=Roost can’t reach the daemon
+voiceOver=Roost can’t reach the daemon

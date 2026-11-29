@@ -42,6 +42,10 @@ struct RoostCoreTests {
     @Test func formatSupportsTerminalAndCountdownForms() {
         #expect(Format.durationWords(102 * 60) == "1h 42m")
         #expect(Format.durationWords(42 * 60) == "42m")
+        #expect(Format.spokenDuration(60) == "1 minute")
+        #expect(Format.spokenDuration(600) == "10 minutes")
+        #expect(Format.spokenDuration(65 * 60) == "1 hour 5 minutes")
+        #expect(Format.spokenDuration(6130) == "1 hour 42 minutes")
         #expect(Format.countdown(102 * 60) == "1:42")
         #expect(Format.countdown(42 * 60) == "42m")
         #expect(Format.countdown(6130, includeSeconds: true) == "1:42:10")
@@ -432,10 +436,10 @@ struct RoostCoreTests {
         let start = Copy.startNotification(endsAt: startDate, floor: 20, origin: .ssh("athena"))
         #expect(start.title == "Roost is on")
         #expect(start.body.contains("Started from athena"))
-        let stopped = Copy.stopNotification(
-            reason: .deadline, sleepRequested: true, sleepConfirmed: false)
-        #expect(stopped.body.contains("Sleep was requested"))
-        #expect(!stopped.body.contains("The Mac slept"))
+        let stopped = Copy.stopNotification(reasonText: "Time is up.", sleepExpected: false)
+        #expect(stopped.body == "Time is up. Normal sleep is back.")
+        let sleeping = Copy.stopNotification(reasonText: "Time is up.", sleepExpected: true)
+        #expect(sleeping.body == "Time is up. Normal sleep is back. Sleeping now.")
     }
 
     @Test func projectionRequiresThreeRecentDischargingSamplesAcrossTwoMinutes() {

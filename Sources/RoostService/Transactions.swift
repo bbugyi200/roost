@@ -38,15 +38,18 @@ public struct EndingEvent: Equatable, Sendable {
     public var reasonCode: String
     public var reason: String
     public var needAck: Bool
+    public var sleepExpected: Bool
 
     public init(
-        eventID: String, generation: UInt64, reasonCode: String, reason: String, needAck: Bool
+        eventID: String, generation: UInt64, reasonCode: String, reason: String, needAck: Bool,
+        sleepExpected: Bool = false
     ) {
         self.eventID = eventID
         self.generation = generation
         self.reasonCode = reasonCode
         self.reason = reason
         self.needAck = needAck
+        self.sleepExpected = sleepExpected
     }
 }
 
@@ -353,20 +356,24 @@ public struct EndTransaction: Sendable {
         let eventID = UUID().uuidString.lowercased()
         let reasonCode = record.reasonCode ?? reason.reasonCode.rawValue
         let reasonText = record.reason ?? Copy.stopReason(reason)
+        let eventReadings = sensors.read()
+        let effectivePolicy = record.sleepPolicy ?? sleepPolicy
+        let sleepExpected = Engine.shouldRequestSleep(
+            policy: effectivePolicy, readings: eventReadings)
         events.emitEnding(
             EndingEvent(
                 eventID: eventID,
                 generation: record.generation,
                 reasonCode: reasonCode,
                 reason: reasonText,
-                needAck: true
+                needAck: true,
+                sleepExpected: sleepExpected
             ))
         if !ackWaiter.waitForAck(eventID: eventID, timeout: max(ackBudget, 0)) {
             if let notifier {
                 let notification = Copy.stopNotification(
                     reasonText: reasonText,
-                    sleepRequested: (record.sleepPolicy ?? sleepPolicy) != .never,
-                    sleepConfirmed: false
+                    sleepExpected: sleepExpected
                 )
                 notifier.post(
                     title: notification.title, body: notification.body, uid: record.ownerUID)
@@ -380,7 +387,6 @@ public struct EndTransaction: Sendable {
 
         var readings = sensors.read()
         readings.flag = flag.read()
-        let effectivePolicy = record.sleepPolicy ?? sleepPolicy
         let sleepOutcome = Self.sleepOutcome(policy: effectivePolicy, readings: readings)
         let rows = try store.readLog(limit: -1)
         if !rows.contains(where: { $0.id == record.id && $0.generation == record.generation }) {

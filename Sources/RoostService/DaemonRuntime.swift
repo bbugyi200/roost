@@ -253,10 +253,26 @@ public final class DaemonRuntime: @unchecked Sendable {
         case .warn(let warning):
             guard let session = engine.session else { return }
             let eventID = UUID().uuidString.lowercased()
-            dispatcher.broadcast(event: Event(type: .warning, eventID: eventID, needAck: true))
+            let warningFields: (String, Int?, Int?)
+            switch warning {
+            case .deadline:
+                warningFields = ("deadline", nil, nil)
+            case .batteryFloor(let current, let threshold):
+                warningFields = (
+                    "battery_floor", current,
+                    threshold + policyLoader().policy.clamped().warnFloorGap
+                )
+            }
+            dispatcher.broadcast(
+                event: Event(
+                    type: .warning, eventID: eventID, needAck: true,
+                    warning: warningFields.0, batteryPercent: warningFields.1,
+                    thresholdPercent: warningFields.2))
             if !waiter.waitForAck(eventID: eventID, timeout: 1) {
                 if let notifier {
-                    let note = Copy.warningNotification(warning, endsAt: session.endsAt)
+                    let remaining = session.deadlineContinuous - now.continuous
+                    let note = Copy.warningNotification(
+                        warning, endsAt: session.endsAt, secondsRemaining: remaining)
                     notifier.post(title: note.title, body: note.body, uid: session.ownerUID)
                 }
                 delay.wait(for: 1)
@@ -308,7 +324,12 @@ public final class DaemonRuntime: @unchecked Sendable {
             engine = transition.state
             for action in transition.actions {
                 if case .emit(.ended) = action {
-                    dispatcher.broadcast(event: Event(type: .ended))
+                    dispatcher.broadcast(
+                        event: Event(
+                            type: .ended,
+                            reasonCode: preEnd?.reasonCode ?? reason.reasonCode.rawValue,
+                            reason: preEnd?.reason ?? Copy.stopReason(reason),
+                            sleep: sleep.rawValue))
                 }
             }
             engine.session = nil
@@ -527,6 +548,9 @@ public final class DaemonRuntime: @unchecked Sendable {
 extension DaemonRuntime: EndingEventSink {
     public func emitEnding(_ event: EndingEvent) {
         dispatcher.broadcast(
-            event: Event(type: .ending, eventID: event.eventID, needAck: event.needAck))
+            event: Event(
+                type: .ending, eventID: event.eventID, needAck: event.needAck,
+                reasonCode: event.reasonCode, reason: event.reason,
+                sleepExpected: event.sleepExpected))
     }
 }

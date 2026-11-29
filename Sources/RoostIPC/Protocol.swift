@@ -365,6 +365,18 @@ public struct StateSnapshot: Codable, Equatable, Sendable {
         case last
         case problem
     }
+
+    /// Shared CLI and app predicate for the ending-soon state.
+    public func isEndingSoon(warnBefore: TimeInterval = 10 * 60, floorGap: Int = 5) -> Bool {
+        guard let session else { return false }
+        if session.remainingSeconds <= warnBefore { return true }
+        if let percent = battery.percent, !battery.onAC,
+            percent <= session.floorPercent + floorGap
+        {
+            return true
+        }
+        return thermal == "fair"
+    }
 }
 
 public enum EventType: String, Codable, Sendable, CaseIterable {
@@ -382,14 +394,31 @@ public struct Event: Codable, Equatable, Sendable {
     public var eventID: String?
     public var needAck: Bool
     public var detail: String?
+    public var reasonCode: String?
+    public var reason: String?
+    public var sleepExpected: Bool?
+    public var sleep: String?
+    public var warning: String?
+    public var batteryPercent: Int?
+    public var thresholdPercent: Int?
 
     public init(
-        type: EventType, eventID: String? = nil, needAck: Bool = false, detail: String? = nil
+        type: EventType, eventID: String? = nil, needAck: Bool = false, detail: String? = nil,
+        reasonCode: String? = nil, reason: String? = nil, sleepExpected: Bool? = nil,
+        sleep: String? = nil, warning: String? = nil, batteryPercent: Int? = nil,
+        thresholdPercent: Int? = nil
     ) {
         self.type = type
         self.eventID = eventID
         self.needAck = needAck
         self.detail = detail
+        self.reasonCode = reasonCode
+        self.reason = reason
+        self.sleepExpected = sleepExpected
+        self.sleep = sleep
+        self.warning = warning
+        self.batteryPercent = batteryPercent
+        self.thresholdPercent = thresholdPercent
     }
 
     enum CodingKeys: String, CodingKey {
@@ -397,6 +426,13 @@ public struct Event: Codable, Equatable, Sendable {
         case eventID = "event_id"
         case needAck = "need_ack"
         case detail
+        case reasonCode = "reason_code"
+        case reason
+        case sleepExpected = "sleep_expected"
+        case sleep
+        case warning
+        case batteryPercent = "battery_pct"
+        case thresholdPercent = "threshold_pct"
     }
 }
 

@@ -385,8 +385,20 @@ public final class Dispatcher: @unchecked Sendable {
             ackWaiter: acks
         )
         let generation = record.generation
-        endRunner {
-            _ = try? transaction.run(generation: generation, reason: reason, sleepPolicy: policy)
+        endRunner { [weak self] in
+            guard let self,
+                let result = try? transaction.run(
+                    generation: generation, reason: reason, sleepPolicy: policy),
+                case .ended(let sleep, _) = result
+            else { return }
+            let row = (try? self.store.readLog(limit: -1))?.first {
+                $0.id == record.id && $0.generation == generation
+            }
+            self.broadcast(
+                event: Event(
+                    type: .ended,
+                    reasonCode: row?.reasonCode ?? reason.reasonCode.rawValue,
+                    reason: row?.reason ?? Copy.stopReason(reason), sleep: sleep.rawValue))
         }
     }
 
@@ -590,6 +602,9 @@ private final class DispatcherEndingSink: EndingEventSink, @unchecked Sendable {
 
     func emitEnding(_ event: EndingEvent) {
         dispatch?.broadcast(
-            event: Event(type: .ending, eventID: event.eventID, needAck: event.needAck))
+            event: Event(
+                type: .ending, eventID: event.eventID, needAck: event.needAck,
+                reasonCode: event.reasonCode, reason: event.reason,
+                sleepExpected: event.sleepExpected))
     }
 }

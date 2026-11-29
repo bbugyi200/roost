@@ -8,6 +8,7 @@ public enum FakeDaemonScenario: Equatable, Sendable {
     case endingSoon
     case problem
     case problemState
+    case sessionCycle
     case refusal(ErrorCode)
     case notInstalled
 
@@ -18,6 +19,7 @@ public enum FakeDaemonScenario: Equatable, Sendable {
         case "ending-soon", "ending_soon": return .endingSoon
         case "problem": return .problem
         case "problem-state", "problem_state": return .problemState
+        case "session-cycle", "session_cycle": return .sessionCycle
         case "not-installed", "not_installed": return .notInstalled
         default:
             guard let code = ErrorCode(rawValue: name.replacingOccurrences(of: "-", with: "_"))
@@ -37,6 +39,7 @@ public final class FakeDaemon: @unchecked Sendable {
     private var eventScript: [Event]
     private var logEntries: [SessionLogEntry]
     private var server: UnixSocketServer?
+    private var acknowledgedIDs: [String] = []
     public var now: Date
 
     public init(
@@ -51,6 +54,12 @@ public final class FakeDaemon: @unchecked Sendable {
         logEntries = log.isEmpty ? Self.defaultLog(for: scenario) : log
         self.snapshot = snapshot ?? Self.snapshot(for: scenario)
         self.now = now
+    }
+
+    public var acknowledgedEventIDs: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return acknowledgedIDs
     }
 
     public func setScenario(_ newScenario: FakeDaemonScenario) {
@@ -137,6 +146,7 @@ public final class FakeDaemon: @unchecked Sendable {
             snapshot.session = nil
             return [response(request)]
         case .ack:
+            if let eventID = request.eventID { acknowledgedIDs.append(eventID) }
             return [response(request)]
         case .subscribe:
             let events = eventScript.isEmpty ? [Event(type: .state)] : eventScript
@@ -145,8 +155,15 @@ public final class FakeDaemon: @unchecked Sendable {
     }
 
     public func startSocket(at path: String) throws {
-        let socket = UnixSocketServer(path: path) { [weak self] request, _ in
-            self?.handle(request) ?? []
+        let socket = UnixSocketServer(path: path) { [weak self] request, _, connection in
+            guard let self else { return }
+            if request.operation == .subscribe, self.isSessionCycle {
+                self.streamSessionCycle(request, on: connection)
+            } else {
+                for response in self.handle(request) {
+                    if !connection.send(response) { break }
+                }
+            }
         }
         try socket.start()
         lock.lock()
@@ -169,6 +186,69 @@ public final class FakeDaemon: @unchecked Sendable {
         log: [SessionLogEntry]? = nil
     ) -> Response {
         Response(id: request.id, state: snapshot, error: error, event: event, log: log)
+    }
+
+    private var isSessionCycle: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return scenario == .sessionCycle
+    }
+
+    private func streamSessionCycle(_ request: Request, on connection: ServerConnection) {
+        DispatchQueue.global(qos: .utility).async { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            self.sendSessionCycle(request, on: connection, phase: 0, cycle: 0)
+        }
+    }
+
+    private func sendSessionCycle(
+        _ request: Request, on connection: ServerConnection, phase: Int, cycle: Int
+    ) {
+        guard !connection.isClosed else { return }
+        guard connection.send(cycleResponse(request, phase: phase, cycle: cycle)) else { return }
+        let nextPhase = (phase + 1) % 6
+        let nextCycle = phase == 5 ? cycle + 1 : cycle
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
+            [weak self, weak connection] in
+            guard let self, let connection else { return }
+            self.sendSessionCycle(request, on: connection, phase: nextPhase, cycle: nextCycle)
+        }
+    }
+
+    private func cycleResponse(_ request: Request, phase: Int, cycle: Int) -> Response {
+        let sessionID = "fake-cycle-\(cycle)"
+        let active = phase >= 1 && phase <= 4
+        let remaining = max(1800 - Double(phase * 300), 0)
+        let end = now.addingTimeInterval(remaining)
+        let current = StateSnapshot(
+            active: active,
+            session: active
+                ? SessionSnapshot(
+                    id: sessionID, startedAt: Self.isoString(now), endsAt: Self.isoString(end),
+                    remainingSeconds: remaining, floorPercent: 20, origin: "ssh{athena}",
+                    maxEndsAt: Self.isoString(now.addingTimeInterval(8 * 3600))) : nil,
+            battery: BatterySnapshot(percent: 61, onAC: false),
+            lid: phase >= 3 ? "closed" : "open", thermal: "nominal")
+        let event: Event
+        switch phase {
+        case 0: event = Event(type: .state)
+        case 1: event = Event(type: .started, eventID: "started-\(cycle)", needAck: true)
+        case 2:
+            event = Event(
+                type: .warning, eventID: "warning-\(cycle)", needAck: true, warning: "deadline")
+        case 3: event = Event(type: .lid)
+        case 4:
+            event = Event(
+                type: .ending, eventID: "ending-\(cycle)", needAck: true,
+                reasonCode: "deadline", reason: "Time is up.", sleepExpected: true)
+        default:
+            event = Event(
+                type: .ended, reasonCode: "deadline", reason: "Time is up.", sleep: "requested")
+        }
+        lock.lock()
+        snapshot = current
+        lock.unlock()
+        return Response(id: request.id, state: current, event: event)
     }
 
     private static func isoString(_ date: Date) -> String {
@@ -239,6 +319,10 @@ public final class FakeDaemon: @unchecked Sendable {
                 thermal: "nominal")
         case .notInstalled:
             StateSnapshot(daemon: DaemonInfo(reachable: false), lid: "unknown", thermal: "unknown")
+        case .sessionCycle:
+            StateSnapshot(
+                active: false, battery: BatterySnapshot(percent: 61), lid: "open",
+                thermal: "nominal")
         }
     }
 
@@ -256,6 +340,18 @@ public final class FakeDaemon: @unchecked Sendable {
             [Event(type: .problem, detail: code.rawValue)]
         case .notInstalled:
             [Event(type: .problem, detail: "not installed")]
+        case .sessionCycle:
+            [
+                Event(type: .state),
+                Event(type: .started, eventID: "started-0", needAck: true),
+                Event(type: .warning, eventID: "warning-0", needAck: true, warning: "deadline"),
+                Event(type: .lid),
+                Event(
+                    type: .ending, eventID: "ending-0", needAck: true,
+                    reasonCode: "deadline", reason: "Time is up.", sleepExpected: true),
+                Event(
+                    type: .ended, reasonCode: "deadline", reason: "Time is up.", sleep: "requested"),
+            ]
         }
     }
 

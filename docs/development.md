@@ -9,8 +9,8 @@ green with `/sase_monitor`, as for nut.
 ## Linux (athena)
 
 athena has Swift 6.0.3 for Linux at `/usr/bin/swift`, so portable targets
-(`RoostCore`, `RoostIPC`, `RoostService`, `RoostCLI`, `roost`, `RoostTestSupport`,
-`roost-fakedaemon`) build and test there. The macOS-only targets (`RoostDaemon`,
+(`RoostCore`, `RoostIPC`, `RoostAppModel`, `RoostService`, `RoostCLI`, `roost`,
+`RoostTestSupport`, `roost-fakedaemon`) build and test there. The macOS-only targets (`RoostDaemon`,
 `roostd`, `RoostApp`) are declared inside `#if os(macOS)` in `Package.swift`, so plain
 `swift build` and `swift test` on Linux cover exactly the portable set with no extra
 flags. `swift format` ships with the toolchain; no separate install is needed.
@@ -21,11 +21,16 @@ just run -- status
 just demo on
 just demo ending-soon
 ROOST_UPDATE_GOLDENS=1 just test   # refresh CLI snapshot goldens
+ROOST_UPDATE_GOLDENS=1 swift test --filter AppModelTests.presentersMatchPortableGolden
 ```
 
 `just demo <scenario>` starts `roost-fakedaemon` on a temporary socket and runs
 the CLI against it through `ROOST_SOCKET`. Extra arguments after the scenario
 are forwarded to `roost` (default `status`).
+
+`RoostAppModelTests` exercise the reducer, notification planner and ack rule,
+connection backoff, presenters, and the `session-cycle` FakeDaemon scenario. Its
+portable presenter text golden covers every panel and status-item fixture.
 
 ## macOS
 

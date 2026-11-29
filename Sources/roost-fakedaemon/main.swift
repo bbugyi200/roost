@@ -11,7 +11,7 @@ import RoostTestSupport
 func usage(exitCode: Int32 = 2) -> Never {
     FileHandle.standardError.write(
         Data(
-            "Usage: roost-fakedaemon [--socket PATH] [--scenario off|on|ending-soon|problem|not-installed|ERROR_CODE]\n"
+            "Usage: roost-fakedaemon [--socket PATH] [--scenario off|on|ending-soon|session-cycle|problem|not-installed|ERROR_CODE]\n"
                 .utf8))
     exit(exitCode)
 }

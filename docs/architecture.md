@@ -166,3 +166,22 @@ gains an optional `problem {code, message, hint}` (`foreign_flag`,
 `state` event first, then one per tick plus `started`, `warning`, `lid`,
 `ending`, `ended`, and `problem` events; `started`, `warning`, and `ending`
 carry `event_id` with `need_ack`, answered by `ack` on any connection.
+
+The portable `RoostAppModel` target depends only on Foundation-backed
+`RoostCore` and `RoostIPC`. Its pure reducer turns subscribe responses, user and
+notification actions, authorization changes, and timer inputs into effects for
+socket requests, notification posts, acknowledgements, reconnects, and the
+lid-close sound. Status-item and panel presenters return fully formatted values;
+the macOS `RoostApp` target owns AppKit, SwiftUI, and notification delivery.
+Notification IDs deduplicate per session and warning kind. The app acknowledges
+`started`, `warning`, and `ending` only after the notification center accepts the
+post and authorization is `authorized` or `provisional`, leaving the daemon's
+osascript fallback available otherwise.
+
+Additive v1 event details (all optional, so older clients and daemons continue to
+decode): `ending` includes `reason_code`, `reason`, and `sleep_expected`, computed
+from fresh readings when emitted; `ended` includes `reason_code`, `reason`, and
+the recorded `sleep` outcome; `warning` includes `warning` (`deadline` or
+`battery_floor`), `battery_pct`, and `threshold_pct` (the floor plus warning gap
+for a battery warning). The CLI and app share the `StateSnapshot.isEndingSoon`
+predicate.

@@ -276,7 +276,7 @@ public enum Renderer {
         let theme = context.theme
         let remaining = Format.durationWords(session.remainingSeconds)
         let until = clock(session.endsAt, context: context) ?? session.endsAt
-        let ending = isEndingSoon(snapshot, session: session)
+        let ending = snapshot.isEndingSoon()
         let role: Theme.Role = ending ? .ending : .on
         let started = session.startedAt.flatMap { clock($0, context: context) }
         let origin = originName(session.origin)
@@ -384,14 +384,6 @@ public enum Renderer {
             return min(remaining / total, 1)
         }
         return remaining > 0 ? 1 : 0
-    }
-
-    private static func isEndingSoon(_ snapshot: StateSnapshot, session: SessionSnapshot) -> Bool {
-        if session.remainingSeconds <= 10 * 60 { return true }
-        if let percent = snapshot.battery.percent, !snapshot.battery.onAC {
-            return percent <= session.floorPercent + 5
-        }
-        return snapshot.thermal == "fair"
     }
 
     private static func originName(_ wire: String) -> String {

@@ -17,7 +17,7 @@ import PackageDescription
         ),
         .executableTarget(
             name: "RoostApp",
-            dependencies: ["RoostCore", "RoostIPC"]
+            dependencies: ["RoostCore", "RoostIPC", "RoostAppModel"]
         ),
         .testTarget(
             name: "RoostDaemonTests",
@@ -40,6 +40,7 @@ let package = Package(
     targets: [
         .target(name: "RoostCore"),
         .target(name: "RoostIPC"),
+        .target(name: "RoostAppModel", dependencies: ["RoostCore", "RoostIPC"]),
         .target(
             name: "RoostService",
             dependencies: ["RoostCore", "RoostIPC"]
@@ -74,6 +75,11 @@ let package = Package(
         .testTarget(
             name: "RoostIPCTests",
             dependencies: ["RoostIPC", "RoostTestSupport"]
+        ),
+        .testTarget(
+            name: "RoostAppModelTests",
+            dependencies: ["RoostAppModel", "RoostCore", "RoostIPC", "RoostTestSupport"],
+            exclude: ["Goldens"]
         ),
         .testTarget(
             name: "RoostServiceTests",

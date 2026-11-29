@@ -56,6 +56,42 @@ struct RoostIPCTests {
         #expect(ErrorCode.allCases.count == 10)
     }
 
+    @Test func eventAdditiveDetailsRoundTripAndOldEventsStillDecode() throws {
+        let event = Event(
+            type: .ending, eventID: "e1", needAck: true, reasonCode: "deadline",
+            reason: "Time is up.", sleepExpected: true)
+        let encoded = try ProtocolCodec.encodeLine(event)
+        let text = String(decoding: encoded, as: UTF8.self)
+        #expect(text.contains("\"reason_code\":\"deadline\""))
+        #expect(text.contains("\"sleep_expected\":true"))
+        #expect(try ProtocolCodec.decode(Event.self, line: encoded) == event)
+
+        let old = try ProtocolCodec.decode(
+            Event.self,
+            line: Data(#"{"type":"warning","event_id":"old","need_ack":true}"#.utf8))
+        #expect(old.type == .warning)
+        #expect(old.warning == nil)
+        #expect(old.sleepExpected == nil)
+        #expect(old.reason == nil)
+    }
+
+    @Test func endingSoonPredicateIsSharedAndUsesProvidedThresholds() {
+        let active = StateSnapshot(
+            active: true,
+            session: SessionSnapshot(
+                id: "s", endsAt: "x", remainingSeconds: 601, floorPercent: 20,
+                origin: "cli", maxEndsAt: "x"),
+            battery: BatterySnapshot(percent: 26), thermal: "nominal")
+        #expect(!active.isEndingSoon())
+        #expect(active.isEndingSoon(floorGap: 6))
+        var fair = active
+        fair.thermal = "fair"
+        #expect(fair.isEndingSoon())
+        var critical = active
+        critical.thermal = "critical"
+        #expect(!critical.isEndingSoon())
+    }
+
     @Test func lineBufferHandlesFragmentedAndMultipleLines() throws {
         var buffer = LineBuffer()
         #expect(try buffer.append(Data("{\"a\"".utf8)).isEmpty)

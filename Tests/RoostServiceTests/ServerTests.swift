@@ -75,12 +75,20 @@ struct ServerTests {
         _ = try harness.client.exchange(
             Request(operation: .ack, eventID: endingID), at: harness.path)
         #expect(poll { !logRows(harness.store).isEmpty })
+        #expect(poll { collector.all.contains { $0.event?.type == .ended } })
         let rows = logRows(harness.store)
         #expect(harness.notifier.notifications.isEmpty)
         #expect(rows.count == 1)
         #expect(rows.first?.id == sessionID)
         #expect(rows.first?.reasonCode == "stopped")
         #expect(rows.first?.origin == "cli")
+        let ending = collector.all.first { $0.event?.type == .ending }?.event
+        let ended = collector.all.first { $0.event?.type == .ended }?.event
+        #expect(ending?.reasonCode == "stopped")
+        #expect(ending?.reason == "Stopped from the command line.")
+        #expect(ending?.sleepExpected == false)
+        #expect(ended?.reasonCode == "stopped")
+        #expect(ended?.sleep == "skipped_lid_open")
     }
 
     @Test func noAckTriggersExactlyOneFallback() throws {
@@ -313,13 +321,80 @@ struct ServerTests {
         #expect(collector.all.allSatisfy { $0.state.schemaVersion == 1 })
     }
 
+    @Test func daemonBroadcastsWarningAndEndDetailsIncludingSleepExpectation() throws {
+        let harness = try Harness(startDate: startDate)
+        defer { harness.stop() }
+        let socketPath = "/tmp/roost-details-\(UUID().uuidString).sock"
+        let runtime = makeRuntime(harness: harness, acknowledged: true, socketPath: socketPath)
+        try runtime.start()
+        defer { runtime.stop() }
+
+        let collector = EventCollector()
+        DispatchQueue.global().async {
+            try? harness.client.stream(Request(operation: .subscribe), at: socketPath) { response in
+                collector.append(response)
+                return true
+            }
+        }
+        #expect(poll { !collector.all.isEmpty })
+
+        _ = try startSession(harness: harness)
+        harness.sensors.readings = Readings(
+            batteryPercent: 25, onAC: false, packTemperatureC: 30,
+            lid: .open, thermal: .nominal, flag: .on, consoleUID: 501, bootID: "boot-1")
+        runtime.tick()
+        #expect(
+            poll {
+                collector.all.contains { $0.event?.warning == "battery_floor" }
+            })
+        harness.sensors.readings = Readings(
+            batteryPercent: 80, onAC: false, packTemperatureC: 30,
+            lid: .open, thermal: .nominal, flag: .on, consoleUID: 501, bootID: "boot-1")
+        harness.clock.advance(3000)
+        runtime.tick()
+        #expect(
+            poll {
+                collector.all.contains { $0.event?.warning == "deadline" }
+            })
+        let floorWarning = collector.all.first { $0.event?.warning == "battery_floor" }?.event
+        #expect(floorWarning?.batteryPercent == 25)
+        #expect(floorWarning?.thresholdPercent == 25)
+
+        harness.clock.advance(600)
+        runtime.tick()
+        #expect(poll { collector.all.contains { $0.event?.type == .ended } })
+        let openEnding = collector.all.first { $0.event?.type == .ending }?.event
+        let openEnded = collector.all.first { $0.event?.type == .ended }?.event
+        #expect(openEnding?.reasonCode == "deadline")
+        #expect(openEnding?.reason == "Time is up.")
+        #expect(openEnding?.sleepExpected == false)
+        #expect(openEnded?.reasonCode == "deadline")
+        #expect(openEnded?.sleep == "skipped_lid_open")
+
+        harness.sensors.readings = Readings(
+            batteryPercent: 80, onAC: false, packTemperatureC: 30,
+            lid: .closed, thermal: .nominal, flag: .off, consoleUID: 501, bootID: "boot-1")
+        _ = try startSession(harness: harness)
+        runtime.tick()
+        harness.clock.advance(3600)
+        runtime.tick()
+        #expect(
+            poll {
+                collector.all.contains {
+                    $0.event?.type == .ending && $0.event?.sleepExpected == true
+                }
+            })
+    }
+
     // MARK: - Helpers
 
-    private func makeRuntime(harness: Harness, acknowledged: Bool = false) -> DaemonRuntime {
+    private func makeRuntime(
+        harness: Harness, acknowledged: Bool = false, socketPath: String? = nil
+    ) -> DaemonRuntime {
         DaemonRuntime(
             store: harness.store,
             layout: MachineLayout(rootPath: "/tmp/roost-unused-\(UUID().uuidString)"),
-            socketPath: "/tmp/roost-runtime-\(UUID().uuidString).sock",
+            socketPath: socketPath ?? "/tmp/roost-runtime-\(UUID().uuidString).sock",
             clock: harness.clock,
             sensors: harness.sensors,
             flag: harness.flag,

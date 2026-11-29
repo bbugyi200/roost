@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the portable `RoostAppModel` reducer, presenters, notification planner and
+  authorization-aware ack rule, fixed gallery fixtures, and a looping
+  `roost-fakedaemon --scenario session-cycle` stream. Extend v1 events with
+  stop and warning details, share the ending-soon predicate, and correct the
+  stop fallback copy when the lid is open.
 - Add the Roost.app bundle tooling: `packaging/Info.plist.in`,
   `scripts/bundle.sh` (ad-hoc or Roost Local signing) with `just bundle`,
   `scripts/cert.sh` with `just cert`, the code-drawn app icon

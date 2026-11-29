@@ -147,6 +147,16 @@ public enum FloorParseError: Error, Equatable, CustomStringConvertible {
 }
 
 public enum Format {
+    /// Spoken duration used in notifications and accessibility copy.
+    public static func spokenDuration(_ seconds: TimeInterval) -> String {
+        let totalMinutes = max(Int(max(seconds, 0)) / 60, 1)
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours == 0 { return "\(totalMinutes) minute\(totalMinutes == 1 ? "" : "s")" }
+        if minutes == 0 { return "\(hours) hour\(hours == 1 ? "" : "s")" }
+        return "\(hours) hour\(hours == 1 ? "" : "s") \(minutes) minute\(minutes == 1 ? "" : "s")"
+    }
+
     public static func durationWords(_ seconds: TimeInterval) -> String {
         let totalMinutes = max(Int(seconds.rounded(.down)) / 60, 0)
         let hours = totalMinutes / 60

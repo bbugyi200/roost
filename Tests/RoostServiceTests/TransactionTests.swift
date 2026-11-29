@@ -170,6 +170,7 @@ struct TransactionTests {
         #expect(try values.store.readLog(limit: 1).first?.sleep == .requested)
         #expect(events.events.count == 1)
         #expect(events.events[0].needAck)
+        #expect(events.events[0].sleepExpected)
         #expect(ack.waits.count == 1)
         #expect(ack.waits[0].1 == 3)
     }
@@ -191,9 +192,24 @@ struct TransactionTests {
         #expect(notifier.notifications.count == 1)
         #expect(notifier.notifications[0].title == "Roost is off")
         #expect(events.events.first?.reasonCode == "stopped")
+        #expect(events.events.first?.sleepExpected == false)
+        #expect(notifier.notifications[0].body.contains("Normal sleep is back."))
+        #expect(!notifier.notifications[0].body.contains("Sleeping now."))
         #expect(delay.waits == [1])
         #expect(values.sleep.requests.isEmpty)
         #expect(try values.store.readLog(limit: 1).first?.sleep == .skippedDesk)
+    }
+
+    @Test func endingEventSleepExpectationUsesFreshOpenLidReadings() throws {
+        let values = activeFixture(lid: .open, deskMode: nil)
+        let events = FakeEndingEventSink()
+        let transaction = endTransaction(
+            store: values.store, clock: values.clock, sensors: values.sensors,
+            flag: values.flag, sleep: values.sleep, events: events,
+            ackWaiter: FakeAckWaiter(acknowledges: true))
+
+        _ = try transaction.run(reason: .deadline, sleepPolicy: .auto)
+        #expect(events.events.first?.sleepExpected == false)
     }
 
     @Test func clearFailureKeepsEndingRecordAndRetryDoesNotDuplicateHistory() throws {
