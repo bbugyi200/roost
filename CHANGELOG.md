@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0 — 2026-12-01
+
+Tag `v0.1.0` is `34f613384545eaba7e35a4a68a4724ddc85e431c`.
+
 - Add `roost doctor [-j]`: read-only checks grouped as Install (roostd running,
   the socket answers with a matching version, a fresh heartbeat, a failsafe
   stamp under 150 s old, a readable policy), Sleep override (`SleepDisabled`
