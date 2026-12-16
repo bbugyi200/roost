@@ -148,6 +148,7 @@ failsafe, the daemon, the app, and the policy.
   [design languages](docs/design.md) with the [gallery](docs/gallery/README.md).
 - [Development](docs/development.md): the `just check` gate, Mac builds, signing,
   and the e2e job.
+- Public background: the [Roost collection in the research index](https://github.com/bbugyi200/dev--research/blob/main/202612/public_repositories.md#bbugyi200roost), [bounded closed-lid sessions](https://github.com/bbugyi200/dev--research/blob/main/202611/mac_closed_lid_awake_sessions/mac_closed_lid_awake_sessions.md), and the [v0.1.0 supervised follow-through matrix](https://github.com/bbugyi200/dev--research/blob/main/202612/roost_v0_1_0_supervised_followthrough.md), a historical test design rather than evidence of a release pass.
 - [Changelog](CHANGELOG.md).
 
 ## License

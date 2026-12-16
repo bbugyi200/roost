@@ -87,6 +87,8 @@ sleeps. Agents never run it. It refuses `--yes`, refuses without a terminal on
 stdin and stdout, refuses over SSH (the connection would drop when the Mac sleeps),
 and asks you to type the Mac's name.
 
+The [historical acceptance matrix](https://github.com/bbugyi200/dev--research/blob/main/202612/roost_v0_1_0_supervised_followthrough.md) distinguishes automated checks from supervised evidence for the closed-lid deadline, battery floor, sleep, and later wake; it does not report a release pass.
+
 1. **Preflight.** Doctor runs without Proof; any `✗` stops the drill. A running
    session or a closed lid also stops it.
 2. **Arm.** A 3-minute session at your default floor.

@@ -4,6 +4,8 @@ No supported macOS setting keeps a lid-closed MacBook awake on battery. The only
 is the undocumented, root-only `SleepDisabled` flag (`pmset -a disablesleep 1`).
 It has three traps, and the design exists to neutralize them:
 
+The [bounded-session study](https://github.com/bbugyi200/dev--research/blob/main/202611/mac_closed_lid_awake_sessions/mac_closed_lid_awake_sessions.md) explains why clearing the override and observing sleep are separate checks.
+
 1. **Global kill switch.** While the flag is set, the kernel refuses _every_ sleep,
    including its own low-battery and overheating emergency sleeps. Roost's floor and
    thermal stop **replace** those protections.

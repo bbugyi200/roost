@@ -29,7 +29,7 @@ One owner per file: the installer owns every installed file (binaries, app,
 LaunchDaemons, LaunchAgent). chezmoi owns only preferences and the tmux segment.
 `roostd` (root) is the only writer of `SleepDisabled`. The menu-bar app and the CLI
 are stateless clients. A failsafe job and a boot scrub restore normal sleep if the
-daemon dies, hangs, or the Mac restarts.
+daemon dies, hangs, or the Mac restarts. The [shared monitoring study](https://github.com/bbugyi200/dev--research/blob/main/202612/public_monitoring_interfaces/public_monitoring_interfaces.md) explains why the tmux segment displays daemon state without making a health claim.
 
 ## End transaction
 
@@ -57,6 +57,8 @@ them:
 
 A record found as `ended` is deleted without another sleep request. This makes retries
 and crash recovery safe from duplicate sleep requests.
+
+For the historical analysis of interrupted cleanup and recovery, see the [bounded-session design decisions](https://github.com/bbugyi200/dev--research/blob/main/202611/mac_closed_lid_awake_sessions/mac_closed_lid_awake_sessions__final.md).
 
 ## Machine layout (written only by `roost install`)
 

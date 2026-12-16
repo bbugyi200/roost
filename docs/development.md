@@ -207,6 +207,7 @@ no `IOPMSleepSystem` or `sleepnow` call (safety rule 3). If the console user
 is not the runner user, the job installs with `--owner 0` and drives the CLI
 through `sudo`. If the runner forbids `disablesleep`, the script skips only
 the flag-set assertions and keeps install, recovery, off/log, and uninstall.
+The [v0.1.0 supervised follow-through matrix](https://github.com/bbugyi200/dev--research/blob/main/202612/roost_v0_1_0_supervised_followthrough.md) is historical acceptance guidance: closed-lid deadlines, battery-floor behavior, actual sleep, and wake still need supervised evidence on hardware.
 Iterate with `gh workflow run e2e.yml --ref <scratch-branch>` (watch with
 `/sase_monitor`, never in-turn loops), land on `main`, and watch both
 workflows for that SHA to green. Delete scratch branches after landing.

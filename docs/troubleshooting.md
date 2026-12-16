@@ -62,6 +62,8 @@ whether the Mac slept afterwards. `roost log --json` adds the details:
 roost log --json -n 1
 ```
 
+For what the `sleep` and `woke_at` observations establish, see the [historical supervised follow-through matrix](https://github.com/bbugyi200/dev--research/blob/main/202612/roost_v0_1_0_supervised_followthrough.md).
+
 | Field | Meaning |
 | --- | --- |
 | `started_at`, `ended_at` | ISO 8601 UTC |
