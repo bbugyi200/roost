@@ -15,3 +15,19 @@ tools:
       toolchain:
         just: [just, --version]
         swift: [swift, --version]
+repos:
+  sidecar:
+    builtin:
+      plans:
+        auto_clone: true
+        auto_sync: true
+        ref:
+          use: builtin@plan
+      beads:
+        auto_sync: true
+      agents:
+        description: Hidden sidecar that stores commit-associated sase agent data, prompts, and prompt-linked artifacts for this project.
+    custom:
+      research:
+        description: Durable SASE research reports and generated media.
+        auto_sync: true
