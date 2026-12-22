@@ -137,7 +137,7 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Description: SASE size scale guidance for epic phases, task beads, and tale plans,
   including plan-first behavior, task defaults, and model routing.
 - Lines: 49
-- Approx. tokens: 642
+- Approx. tokens: 643
 
 ## Statistics
 
@@ -146,7 +146,7 @@ strand inherits no `type:` of its own and never inlines into `AGENTS.md`.
 - Reference notes: 3
 - Web descriptor notes: 1
 - Total lines: 438
-- Total approx. tokens: 5416
+- Total approx. tokens: 5417
 
 ## Commands
 
